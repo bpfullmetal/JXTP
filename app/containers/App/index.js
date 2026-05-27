@@ -9,6 +9,7 @@
 import * as React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
+import { useSelector } from 'react-redux';
 
 // Screens
 import ImageGallery from '../ImageGallery';
@@ -19,8 +20,10 @@ import ViewController from '../ViewController';
 const Stack = createStackNavigator();
 
 function RootStack() {
+  const isNew = useSelector((state) => state.controller.isNew);
+
   return (
-    <Stack.Navigator initialRouteName="Welcome">
+    <Stack.Navigator initialRouteName={isNew ? 'Home' : 'ImageGallery'}>
       <Stack.Screen name="ImageGallery" component={ImageGallery} options={{ headerShown: false }} />
       <Stack.Screen name="GalleryImagePreview" component={GalleryImagePreview} options={{ headerShown: false }} />
       <Stack.Screen name="Home" component={Home} options={{ headerShown: false }} />

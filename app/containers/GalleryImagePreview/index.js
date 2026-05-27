@@ -1,16 +1,18 @@
 /**
  *
- * Home - All Photo
+ * Gallery image preview
  *
  */
 
-import React, { useCallback } from 'react';
-import { Image, SafeAreaView, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { Alert, Image, SafeAreaView, TouchableOpacity, View } from 'react-native';
 import { connect, useDispatch } from 'react-redux';
 import RNFS from 'react-native-fs';
 
-import { Header } from '../ViewController';
+import { HeaderSafeArea } from '../ViewController';
+import DeleteLayerConfirmModal from '../ViewController/DeleteLayerConfirmModal';
 import images from 'images';
+import { shareImageFile } from 'utils/shareImage';
 import { styles } from './styles';
 import { deleteImage } from '../ViewController/actions';
 
@@ -18,56 +20,71 @@ export function GalleryImagePreview(props) {
   const { selectedUri } = props;
 
   const dispatch = useDispatch();
+  const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
+
+  const handlerShareImage = useCallback(async () => {
+    try {
+      await shareImageFile(selectedUri);
+    } catch (error) {
+      Alert.alert('Could not share image', 'Please try again.');
+      console.log('share failed:', error?.message || error);
+    }
+  }, [selectedUri]);
 
   const handlerRemoveImage = useCallback(() => {
-    // delete image from iphone directory
     RNFS.unlink(selectedUri)
-      // spread is a method offered by bluebird to allow for more than a
-      // single return value of a promise. If you use `then`, you will receive
-      // the values inside of an array
       .then((path) => {
         console.log('FILE DELETED', path);
       })
-      // `unlink` will throw an error, if the item to unlink does not exist
       .catch((err) => {
         console.log(err.message);
       });
 
-    // delete image from redux-store
     dispatch(deleteImage(selectedUri));
-
     props.navigation.navigate('ImageGallery');
   }, [dispatch, props.navigation, selectedUri]);
 
+  const handleDeleteConfirm = useCallback(() => {
+    setDeleteConfirmVisible(false);
+    handlerRemoveImage();
+  }, [handlerRemoveImage]);
+
   return (
-    <SafeAreaView style={styles.screen}>
-      {/*   Header   */}
-      <Header />
+    <View style={styles.screen}>
+      <HeaderSafeArea />
 
-      {/*   Content   */}
       <View style={styles.imagePreview}>
-        <Image source={{ isStatic: true, uri: selectedUri }} resizeMode="cover" style={styles.image} />
+        <Image source={{ isStatic: true, uri: selectedUri }} resizeMode="contain" style={styles.image} />
       </View>
 
-      {/*   Footer   */}
-      <View style={styles.btnsGroupWrapper}>
-        <View style={styles.footerBtnWrapper}>
-          <TouchableOpacity onPress={() => props.navigation.navigate('ImageGallery')}>
-            <Image source={images.buttonBack} resizeMode="contain" style={styles.buttonImage} />
-          </TouchableOpacity>
+      <SafeAreaView style={styles.footerSafeArea}>
+        <View style={styles.btnsGroupWrapper}>
+          <View style={styles.footerBtnWrapper}>
+            <TouchableOpacity onPress={() => props.navigation.navigate('ImageGallery')}>
+              <Image source={images.buttonBack} resizeMode="contain" style={styles.buttonImage} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.footerBtnWrapper}>
+            <TouchableOpacity onPress={() => setDeleteConfirmVisible(true)}>
+              <Image source={images.buttonDelete} resizeMode="contain" style={styles.buttonDelete} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.footerBtnWrapper}>
+            <TouchableOpacity onPress={handlerShareImage}>
+              <Image source={images.buttonShare} resizeMode="contain" style={styles.buttonImage} />
+            </TouchableOpacity>
+          </View>
         </View>
-        <View style={styles.footerBtnWrapper}>
-          <TouchableOpacity onPress={() => handlerRemoveImage()}>
-            <Image source={images.buttonDelete} resizeMode="contain" style={styles.buttonDelete} />
-          </TouchableOpacity>
-        </View>
-        <View style={styles.footerBtnWrapper}>
-          <TouchableOpacity onPress={() => {}}>
-            <Image source={images.buttonShare} resizeMode="contain" style={styles.buttonImage} />
-          </TouchableOpacity>
-        </View>
-      </View>
-    </SafeAreaView>
+      </SafeAreaView>
+
+      <DeleteLayerConfirmModal
+        visible={deleteConfirmVisible}
+        message="This image will be removed from your gallery and cannot be undone."
+        showDontShowAgain={false}
+        onCancel={() => setDeleteConfirmVisible(false)}
+        onConfirm={handleDeleteConfirm}
+      />
+    </View>
   );
 }
 

@@ -17,7 +17,7 @@ const flashAuto = require('./flash_auto.png');
 const flashOff = require('./flash_off.png');
 const flashOn = require('./flash_on.png');
 const flip = require('./flip.png');
-const logo = require('./logo.png');
+const logo = require('./jxtp-logo.png');
 const rotate = require('./rotate.png');
 const screenHome = require('./screen_home.png');
 // Image Tips

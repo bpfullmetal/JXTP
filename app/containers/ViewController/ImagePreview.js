@@ -4,15 +4,17 @@
  *
  */
 
-import React, { createRef, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { createRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dimensions, Image, View } from 'react-native';
 import Slider from 'react-native-slider';
 import ImageZoom from 'react-native-image-pan-zoom';
 import ViewShot from 'react-native-view-shot';
 import { useDispatch, useSelector } from 'react-redux';
 
+import { useCanvasLayout } from './CanvasLayoutContext';
 import images from 'images';
 import { styles } from './styles';
+import { EXPORT_JPEG_QUALITY } from './constants';
 import { updateControlImage } from './actions';
 
 const deviceWitdh = Dimensions.get('window').width;
@@ -23,12 +25,13 @@ export function ImagePreview(props) {
     sourceType,
     extractImageEnabled = false,
     transparentEnabled = false,
+    overlayDisplayOpacity,
     zoomEnabled = false,
     extractFinished,
   } = props;
 
   // state
-  const [transparency, setTransparency] = useState(0.5);
+  const [transparency, setTransparency] = useState(1);
 
   // redux state
   const isNew = useSelector((state) => state.controller.isNew);
@@ -37,6 +40,27 @@ export function ImagePreview(props) {
 
   let viewShotRef = createRef();
   const dispatch = useDispatch();
+  const extractHandledRef = useRef(false);
+
+  const { width: rawCanvasWidth, height: rawCanvasHeight } = useCanvasLayout();
+  const canvasWidth = Math.round(rawCanvasWidth);
+  const canvasHeight = Math.round(rawCanvasHeight);
+
+  const previewFrameStyle = useMemo(
+    () => ({
+      width: canvasWidth,
+      height: canvasHeight,
+    }),
+    [canvasWidth, canvasHeight],
+  );
+
+  const previewImageStyle = useMemo(
+    () => ({
+      width: canvasWidth,
+      height: canvasHeight,
+    }),
+    [canvasWidth, canvasHeight],
+  );
 
   const sourceImage = useMemo(() => {
     if (sourceType === 'New') {
@@ -49,14 +73,17 @@ export function ImagePreview(props) {
   }, [newImage, originImage, sourceType]);
 
   useEffect(() => {
-    if (!transparentEnabled) {
-      setTransparency(sourceImage.transparency);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [transparentEnabled]);
+    setTransparency(sourceImage.transparency);
+  }, [sourceImage.transparency]);
 
   useEffect(() => {
-    if (extractImageEnabled) {
+    if (extractImageEnabled && sourceImage?.uri) {
+      const savedTransparency =
+        overlayDisplayOpacity != null
+          ? sourceImage.transparency
+          : transparentEnabled
+            ? transparency
+            : sourceImage.transparency;
       if (zoomEnabled) {
         if (viewShotRef) {
           viewShotRef.capture().then((uri) => {
@@ -67,7 +94,7 @@ export function ImagePreview(props) {
                     originUri: sourceImage.uri,
                     uri: uri,
                     rotate: 0,
-                    transparency: transparency,
+                    transparency: savedTransparency,
                   },
                   type: sourceType,
                 }),
@@ -83,7 +110,7 @@ export function ImagePreview(props) {
           updateControlImage({
             image: {
               ...sourceImage,
-              transparency: transparency,
+              transparency: savedTransparency,
             },
             type: sourceType,
           }),
@@ -104,19 +131,26 @@ export function ImagePreview(props) {
     minimumTrackTintColor: 'lightgrey',
     maximumTrackTintColor: 'darkgrey',
     style: {
-      width: deviceWitdh - 90,
-      backgroundColor: '#f0f0f0',
+      width: deviceWitdh - 60,
+      backgroundColor: '#FFFFFF',
       marginHorizontal: 10,
     },
   };
 
-  if (!sourceImage.uri) {
+  if (!sourceImage?.uri) {
     return <View />;
   }
 
+  const displayOpacity =
+    overlayDisplayOpacity != null
+      ? overlayDisplayOpacity
+      : transparentEnabled
+        ? transparency
+        : sourceImage.transparency;
+
   return (
     <View style={styles.imagePreviewWrapper}>
-      <View style={styles.imagePreviewCotainer}>
+      <View style={[styles.imagePreviewCotainer, previewFrameStyle]}>
         {zoomEnabled ? (
           <ViewShot
             ref={(ref) => {
@@ -124,20 +158,22 @@ export function ImagePreview(props) {
                 viewShotRef = ref;
               }
             }}
-            style={styles.imagePreviewCotainer}
-            options={{ format: 'jpg', quality: 0.9 }}>
+            style={[styles.imagePreviewCotainer, previewFrameStyle]}
+            options={{ format: 'jpg', quality: EXPORT_JPEG_QUALITY }}>
             <ImageZoom
-              cropWidth={deviceWitdh - 30}
-              cropHeight={deviceWitdh - 30}
-              imageWidth={deviceWitdh - 30}
-              imageHeight={deviceWitdh - 30}>
+              key={`${sourceType}-${canvasWidth}x${canvasHeight}-${sourceImage.uri}`}
+              cropWidth={canvasWidth}
+              cropHeight={canvasHeight}
+              imageWidth={canvasWidth}
+              imageHeight={canvasHeight}
+              enableCenterFocus={false}>
               <Image
                 source={{ isStatic: true, uri: sourceImage.uri }}
                 resizeMode="cover"
                 style={{
-                  ...styles.imagePreview,
+                  ...previewImageStyle,
                   transform: [{ rotate: `${sourceImage.rotate}deg` }],
-                  opacity: transparency,
+                  opacity: displayOpacity,
                 }}
               />
             </ImageZoom>
@@ -147,9 +183,9 @@ export function ImagePreview(props) {
             source={{ isStatic: true, uri: sourceImage.uri }}
             resizeMode="cover"
             style={{
-              ...styles.imagePreview,
+              ...previewImageStyle,
               transform: [{ rotate: `${sourceImage.rotate}deg` }],
-              opacity: transparency,
+              opacity: displayOpacity,
             }}
           />
         )}

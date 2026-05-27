@@ -4,7 +4,19 @@
  *
  */
 
-import { ADD_NEW_IMAGE, DELETE_IMAGE, SELECT_IMAGE, UPDATE_CONTROL_IMAGE } from './constants';
+import {
+  ADD_NEW_IMAGE,
+  COMPLETE_ONBOARDING,
+  DELETE_IMAGE,
+  SELECT_IMAGE,
+  UPDATE_CONTROL_IMAGE,
+} from './constants';
+
+export function completeOnboarding() {
+  return {
+    type: COMPLETE_ONBOARDING,
+  };
+}
 
 export function addNewImage(imageUri) {
   return {

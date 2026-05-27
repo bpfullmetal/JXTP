@@ -6,6 +6,12 @@
  */
 
 module.exports = {
+  server: {
+    port: 8081,
+  },
+  resolver: {
+    sourceExts: ['js', 'json', 'ts', 'tsx', 'ios.js', 'android.js'],
+  },
   transformer: {
     getTransformOptions: async () => ({
       transform: {

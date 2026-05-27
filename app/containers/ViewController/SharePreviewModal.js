@@ -5,30 +5,24 @@
  */
 
 import React, { useCallback } from 'react';
-import { Image, Share, TouchableOpacity, TouchableWithoutFeedback, View } from 'react-native';
+import { Image, TouchableOpacity, TouchableWithoutFeedback, View } from 'react-native';
 import Modal from 'react-native-modalbox';
 
+import { useCanvasLayout } from './CanvasLayoutContext';
 import { CONTROL_STEP, Header } from './index';
 import images from 'images';
+import { shareImageFile } from 'utils/shareImage';
 import { styles } from './styles';
 
 export function SharePreviewModal(props) {
   const { isNew, modalVisible, finalImage, onModalClosed } = props;
+  const { width: canvasWidth, height: canvasHeight } = useCanvasLayout();
 
   const onShare = useCallback(async () => {
     try {
-      const result = await Share.share({
-        message: 'Share a picture',
-        url: finalImage.uri,
-      });
-
-      if (result.action === Share.sharedAction) {
-        if (result.activityType) {
-          console.log('activityType = ', result.activityType);
-        }
-      }
+      await shareImageFile(finalImage.uri);
     } catch (error) {
-      console.log('error = ', error);
+      console.log('share failed:', error?.message || error);
     }
   }, [finalImage.uri]);
 
@@ -47,8 +41,13 @@ export function SharePreviewModal(props) {
         <View style={styles.content}>
           <Image
             source={{ isStatic: true, uri: finalImage.uri }}
-            resizeMode="cover"
-            style={{ ...styles.imagePreview, transform: [{ rotate: `${finalImage.rotate}deg` }] }}
+            resizeMode="contain"
+            style={{
+              width: canvasWidth,
+              height: canvasHeight,
+              alignSelf: 'center',
+              transform: [{ rotate: `${finalImage.rotate}deg` }],
+            }}
           />
         </View>
 

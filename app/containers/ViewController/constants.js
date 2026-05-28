@@ -5,6 +5,7 @@
  */
 
 export const ADD_NEW_IMAGE = 'app/controller/ADD_NEW_IMAGE';
+export const SYNC_GALLERY_IMAGES = 'app/controller/SYNC_GALLERY_IMAGES';
 export const COMPLETE_ONBOARDING = 'app/controller/COMPLETE_ONBOARDING';
 export const DELETE_IMAGE = 'app/controller/DELETE_IMAGE';
 export const SELECT_IMAGE = 'app/controller/SELECT_IMAGE';
@@ -13,8 +14,45 @@ export const UPDATE_CONTROL_IMAGE = 'app/controller/UPDATE_CONTROL_IMAGE';
 export const DEFAULT_FIRST_IMAGE_TRANSPARENCY = 1;
 export const DEFAULT_NEW_IMAGE_TRANSPARENCY = 0.5;
 
+/** Committed stack over the live camera after USE (must stay semi-transparent). */
+export const CAMERA_MERGED_OVERLAY_TRANSPARENCY = DEFAULT_NEW_IMAGE_TRANSPARENCY;
+
 export const getNewImageTransparency = (hasExistingLayer) =>
   hasExistingLayer ? DEFAULT_NEW_IMAGE_TRANSPARENCY : DEFAULT_FIRST_IMAGE_TRANSPARENCY;
+
+/** True when a committed layer already exists under a new capture (not the in-progress newImage). */
+export const hasLayerUnderNewCapture = (originImage, mixedOriginImages = []) =>
+  Boolean(originImage?.uri) || mixedOriginImages.some((layer) => layer?.uri);
+
+/** Bottom → top stack: mixedOriginImages, then origin, then new (deduped by uri). */
+export const buildLayerStack = (mixedOriginImages = [], originImage, newImage) => {
+  const layers = [...mixedOriginImages];
+
+  if (originImage?.uri && !layers.some((layer) => layer.uri === originImage.uri)) {
+    layers.push(originImage);
+  }
+
+  if (newImage?.uri && !layers.some((layer) => layer.uri === newImage.uri)) {
+    layers.push(newImage);
+  }
+
+  return layers;
+};
+
+export const getOriginLayerIndex = (mixedOriginImages = [], originImage) =>
+  mixedOriginImages.length > 0 && originImage?.uri ? mixedOriginImages.length : -1;
+
+export const getNewLayerIndex = (mixedOriginImages = [], originImage, newImage) => {
+  if (!newImage?.uri) {
+    return -1;
+  }
+
+  if (mixedOriginImages.length > 0) {
+    return mixedOriginImages.length + (originImage?.uri ? 1 : 0);
+  }
+
+  return originImage?.uri ? 1 : 0;
+};
 
 export const SKIP_DELETE_LAYER_CONFIRM_KEY = '@jxtp/skipDeleteLayerConfirm';
 

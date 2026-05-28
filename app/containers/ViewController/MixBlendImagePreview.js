@@ -47,15 +47,23 @@ const BLEND_COMPONENTS = {
   [BLEND_MODE_TYPES.BLEND_COLOR]: ColorBlend,
 };
 
-/** Avoid stale intermediate blend caches (causes dull first paint until opacity nudges). */
-const BLEND_PROPS = {
+/** Preview: allow filter-kit caches while adjusting opacity/mode (much cheaper). */
+const BLEND_PROPS_PREVIEW = {
+  resizeCanvasTo: 'dstImage',
+};
+
+/** Export/save: bust caches so the extracted JPEG matches the final stack. */
+const BLEND_PROPS_EXPORT = {
   disableIntermediateCaches: true,
   resizeCanvasTo: 'dstImage',
 };
 
 function layerOpacity(layer) {
   const value = layer?.transparency;
-  return value == null ? 1 : value;
+  if (value == null || typeof value !== 'number' || Number.isNaN(value)) {
+    return 1;
+  }
+  return Math.min(1, Math.max(0, value));
 }
 
 function layerTransform(layer) {
@@ -87,7 +95,8 @@ function renderLayerImage(layer, position = 'relative') {
     return image;
   }
 
-  return <RGBA image={image} alpha={opacity} red={1} green={1} blue={1} />;
+  // Alpha only — white RGB channels lighten semi-transparent pixels in saved blends.
+  return <RGBA image={image} alpha={opacity} />;
 }
 
 function renderNormalStack(layers) {
@@ -116,7 +125,7 @@ function renderNormalStack(layers) {
 }
 
 /** Normal mode uses plain Images (not filter-kit); capture via ViewShot when saving. */
-function NormalBlendCapture({ layers, onExtractImage, captureRequestId }) {
+function NormalBlendCapture({ layers, onExtractImage, captureRequestId, exportWidth, exportHeight }) {
   const viewShotRef = useRef(null);
 
   useEffect(() => {
@@ -128,8 +137,18 @@ function NormalBlendCapture({ layers, onExtractImage, captureRequestId }) {
         return;
       }
 
+      const captureOptions = {
+        format: 'jpg',
+        quality: EXPORT_JPEG_QUALITY,
+      };
+
+      if (exportWidth > 0 && exportHeight > 0) {
+        captureOptions.width = exportWidth;
+        captureOptions.height = exportHeight;
+      }
+
       shot
-        .capture()
+        .capture(captureOptions)
         .then((uri) => {
           if (!cancelled && uri && onExtractImage) {
             onExtractImage(uri);
@@ -141,39 +160,28 @@ function NormalBlendCapture({ layers, onExtractImage, captureRequestId }) {
     };
 
     const task = InteractionManager.runAfterInteractions(() => {
-      requestAnimationFrame(capture);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (!cancelled) {
+            capture();
+          }
+        });
+      });
     });
 
     return () => {
       cancelled = true;
       task.cancel();
     };
-  }, [layers, onExtractImage, captureRequestId]);
+  }, [layers, onExtractImage, captureRequestId, exportWidth, exportHeight]);
 
   return (
     <ViewShot
       ref={viewShotRef}
       options={{ format: 'jpg', quality: EXPORT_JPEG_QUALITY }}
       style={styles.imageBlendPreviewCotainer}
-    >
-      {layers.map((layer, index) => {
-        const position = index === 0 ? 'relative' : 'absolute';
-        const opacity = layerOpacity(layer);
-
-        return (
-          <Image
-            key={`${layer.uri}-${index}`}
-            source={{ isStatic: true, uri: layer.uri }}
-            resizeMode="cover"
-            style={{
-              ...styles.imageBlendLayerImage,
-              position,
-              opacity,
-              transform: [{ rotate: `${layer.rotate || 0}deg` }],
-            }}
-          />
-        );
-      })}
+      collapsable={false}>
+      {renderNormalStack(layers)}
     </ViewShot>
   );
 }
@@ -186,7 +194,7 @@ function renderInvertedLayerImage(layer) {
  * Invert mode: single layer = full invert; with 2+ layers the base stays normal and
  * each upper layer is inverted then composited via PlusBlend (opacity via RGBA).
  */
-function buildInvertBlend(layers, extractProps = {}) {
+function buildInvertBlend(layers, blendProps, extractProps = {}) {
   if (layers.length === 1) {
     return <Invert image={renderLayerImage(layers[0])} {...extractProps} />;
   }
@@ -200,12 +208,12 @@ function buildInvertBlend(layers, extractProps = {}) {
 
     composite = (
       <PlusBlend
-        key={`invert-blend-${i}-${layer.uri}-o${Math.round(layerOpacity(layer) * 1000)}`}
+        key={`invert-blend-${layer.id || layer.uri}-${i}`}
         dstImage={composite}
         {...(isFirstStep ? { dstTransform: layerTransform(layers[0]) } : {})}
         srcImage={renderInvertedLayerImage(layer)}
         srcTransform={layerTransform(layer)}
-        {...BLEND_PROPS}
+        {...blendProps}
         {...(isLastStep ? extractProps : {})}
       />
     );
@@ -219,7 +227,7 @@ function buildInvertBlend(layers, extractProps = {}) {
  * Uses resizeCanvasTo so component modes (color, steep, hue, luminosity) keep
  * the full stack instead of only the top src layer.
  */
-function buildSequentialBlend(layers, BlendComponent, extractProps = {}) {
+function buildSequentialBlend(layers, BlendComponent, blendProps, extractProps = {}) {
   if (layers.length === 1) {
     const single = renderLayerImage(layers[0]);
     if (extractProps.extractImageEnabled) {
@@ -237,12 +245,12 @@ function buildSequentialBlend(layers, BlendComponent, extractProps = {}) {
 
     composite = (
       <BlendComponent
-        key={`blend-step-${i}-${layer.uri}-o${Math.round(layerOpacity(layer) * 1000)}`}
+        key={`blend-step-${layer.id || layer.uri}-${i}`}
         dstImage={composite}
         {...(isFirstStep ? { dstTransform: layerTransform(layers[0]) } : {})}
         srcImage={renderLayerImage(layer)}
         srcTransform={layerTransform(layer)}
-        {...BLEND_PROPS}
+        {...blendProps}
         {...(isLastStep ? extractProps : {})}
       />
     );
@@ -251,12 +259,14 @@ function buildSequentialBlend(layers, BlendComponent, extractProps = {}) {
   return composite;
 }
 
-export function MixBlendImagePreview(props) {
+function MixBlendImagePreview(props) {
   const {
     layers = [],
     blendMode = { mode: BLEND_MODE_TYPES.BLEND_NORMAL },
     extractImageEnabled,
     captureRequestId = 0,
+    exportWidth = 0,
+    exportHeight = 0,
     onExtractImage,
   } = props;
 
@@ -265,18 +275,41 @@ export function MixBlendImagePreview(props) {
     [layers],
   );
 
+  const extractProps = useMemo(
+    () =>
+      extractImageEnabled
+        ? {
+            extractImageEnabled: true,
+            onExtractImage: ({ nativeEvent }) => {
+              onExtractImage(nativeEvent.uri);
+            },
+          }
+        : {},
+    [extractImageEnabled, onExtractImage],
+  );
+
+  const filteredPreview = useMemo(() => {
+    if (!visibleLayers.length) {
+      return null;
+    }
+
+    const blendProps = extractImageEnabled ? BLEND_PROPS_EXPORT : BLEND_PROPS_PREVIEW;
+
+    if (blendMode.mode === BLEND_MODE_TYPES.BLEND_INVERT) {
+      return buildInvertBlend(visibleLayers, blendProps, extractProps);
+    }
+
+    const BlendComponent = BLEND_COMPONENTS[blendMode.mode];
+    if (!BlendComponent) {
+      return null;
+    }
+
+    return buildSequentialBlend(visibleLayers, BlendComponent, blendProps, extractProps);
+  }, [visibleLayers, blendMode.mode, extractImageEnabled, extractProps]);
+
   if (!visibleLayers.length) {
     return <View />;
   }
-
-  const extractProps = extractImageEnabled
-    ? {
-        extractImageEnabled: true,
-        onExtractImage: ({ nativeEvent }) => {
-          onExtractImage(nativeEvent.uri);
-        },
-      }
-    : {};
 
   if (blendMode.mode === BLEND_MODE_TYPES.BLEND_NORMAL) {
     if (extractImageEnabled) {
@@ -284,6 +317,8 @@ export function MixBlendImagePreview(props) {
         <NormalBlendCapture
           layers={visibleLayers}
           captureRequestId={captureRequestId}
+          exportWidth={exportWidth}
+          exportHeight={exportHeight}
           onExtractImage={onExtractImage}
         />
       );
@@ -292,16 +327,10 @@ export function MixBlendImagePreview(props) {
   }
 
   if (blendMode.mode === BLEND_MODE_TYPES.BLEND_INVERT) {
-    const filtered = buildInvertBlend(visibleLayers, extractProps);
     if (extractImageEnabled) {
-      return filtered;
+      return filteredPreview;
     }
-    return (
-      <View style={styles.blendLayerStackBase}>
-        {renderNormalStack(visibleLayers)}
-        <View style={styles.blendLayerStackOverlay}>{filtered}</View>
-      </View>
-    );
+    return <View style={styles.imageBlendPreviewCotainer}>{filteredPreview}</View>;
   }
 
   if (!BLEND_COMPONENTS[blendMode.mode]) {
@@ -310,6 +339,8 @@ export function MixBlendImagePreview(props) {
         <NormalBlendCapture
           layers={visibleLayers}
           captureRequestId={captureRequestId}
+          exportWidth={exportWidth}
+          exportHeight={exportHeight}
           onExtractImage={onExtractImage}
         />
       );
@@ -317,17 +348,43 @@ export function MixBlendImagePreview(props) {
     return renderNormalStack(visibleLayers);
   }
 
-  const BlendComponent = BLEND_COMPONENTS[blendMode.mode];
-  const filtered = buildSequentialBlend(visibleLayers, BlendComponent, extractProps);
   if (extractImageEnabled) {
-    return filtered;
+    return filteredPreview;
   }
-  return (
-    <View style={styles.blendLayerStackBase}>
-      {renderNormalStack(visibleLayers)}
-      <View style={styles.blendLayerStackOverlay}>{filtered}</View>
-    </View>
-  );
+
+  return <View style={styles.imageBlendPreviewCotainer}>{filteredPreview}</View>;
 }
 
-export default MixBlendImagePreview;
+function areBlendPreviewPropsEqual(prev, next) {
+  if (prev.extractImageEnabled !== next.extractImageEnabled) {
+    return false;
+  }
+  if (prev.captureRequestId !== next.captureRequestId) {
+    return false;
+  }
+  if (prev.blendMode.mode !== next.blendMode.mode) {
+    return false;
+  }
+  if (prev.onExtractImage !== next.onExtractImage) {
+    return false;
+  }
+  if (prev.layers.length !== next.layers.length) {
+    return false;
+  }
+  for (let i = 0; i < prev.layers.length; i += 1) {
+    const a = prev.layers[i];
+    const b = next.layers[i];
+    if (
+      a.id !== b.id ||
+      a.uri !== b.uri ||
+      a.hidden !== b.hidden ||
+      (a.rotate || 0) !== (b.rotate || 0) ||
+      (a.transparency ?? 1) !== (b.transparency ?? 1)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export default React.memo(MixBlendImagePreview, areBlendPreviewPropsEqual);

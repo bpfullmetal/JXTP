@@ -15,8 +15,9 @@
     "pod-install": "bash scripts/patch-react-native-ios.sh && cd ios && pod install",
     "postinstall": "bash scripts/patch-react-native-ios.sh",
     "sync-splash": "bash scripts/sync-splash-ios.sh",
-    "start": "NODE_OPTIONS=--openssl-legacy-provider react-native start --host 127.0.0.1",
+    "start": "NODE_OPTIONS=--openssl-legacy-provider react-native start --host 0.0.0.0",
     "dev:ip": "bash scripts/show-metro-host.sh",
+    "sync-metro-host": "bash scripts/sync-metro-host-ios.sh",
     "generate": "plop --plopfile internals/generators/index.js",
     "test": "jest",
     "lint": "eslint .",
@@ -31,6 +32,9 @@
     "@react-native-community/checkbox": "^0.5.6",
     "@react-native-community/masked-view": "^0.1.10",
     "@react-native-community/picker": "^1.6.6",
+    "@react-native-community/slider": "3.0.3",
+    "@react-native-firebase/analytics": "14.12.0",
+    "@react-native-firebase/app": "14.12.0",
     "@react-navigation/native": "^5.7.3",
     "@react-navigation/stack": "^5.9.0",
     "axios": "^0.19.2",
@@ -49,7 +53,6 @@
     "react-native-reanimated": "^1.13.0",
     "react-native-safe-area-context": "^3.1.4",
     "react-native-screens": "^2.10.1",
-    "react-native-slider": "^0.11.0",
     "react-native-svg": "12.1.1",
     "react-native-view-shot": "^3.1.2",
     "react-redux": "^7.2.1",
@@ -81,6 +84,7 @@
   },
   "overrides": {
     "react": "16.13.1",
-    "react-dom": "16.14.0"
+    "react-dom": "16.14.0",
+    "@react-native-community/slider": "3.0.3"
   }
 }

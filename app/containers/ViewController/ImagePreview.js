@@ -6,7 +6,7 @@
 
 import React, { createRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dimensions, Image, View } from 'react-native';
-import Slider from 'react-native-slider';
+import Slider from '@react-native-community/slider';
 import ImageZoom from 'react-native-image-pan-zoom';
 import ViewShot from 'react-native-view-shot';
 import { useDispatch, useSelector } from 'react-redux';
@@ -78,12 +78,11 @@ export function ImagePreview(props) {
 
   useEffect(() => {
     if (extractImageEnabled && sourceImage?.uri) {
-      const savedTransparency =
-        overlayDisplayOpacity != null
-          ? sourceImage.transparency
-          : transparentEnabled
-            ? transparency
-            : sourceImage.transparency;
+      const savedTransparency = transparentEnabled
+        ? transparency
+        : overlayDisplayOpacity != null
+          ? overlayDisplayOpacity
+          : sourceImage.transparency;
       if (zoomEnabled) {
         if (viewShotRef) {
           viewShotRef.capture().then((uri) => {

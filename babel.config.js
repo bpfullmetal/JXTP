@@ -9,6 +9,7 @@ module.exports = {
           app: './app',
           components: './app/components',
           containers: './app/containers',
+          images: './app/images',
           localization: './app/localization',
           utils: './app/utils',
           underscore: 'lodash',

@@ -12,6 +12,7 @@ import RNFS from 'react-native-fs';
 import { HeaderSafeArea } from '../ViewController';
 import DeleteLayerConfirmModal from '../ViewController/DeleteLayerConfirmModal';
 import images from 'images';
+import { toGalleryDisplayUri, toGalleryStoragePath } from 'utils/galleryStorage';
 import { shareImageFile } from 'utils/shareImage';
 import { styles } from './styles';
 import { deleteImage } from '../ViewController/actions';
@@ -54,7 +55,11 @@ export function GalleryImagePreview(props) {
       <HeaderSafeArea />
 
       <View style={styles.imagePreview}>
-        <Image source={{ isStatic: true, uri: selectedUri }} resizeMode="contain" style={styles.image} />
+        <Image
+          source={{ isStatic: true, uri: toGalleryDisplayUri(selectedUri) }}
+          resizeMode="contain"
+          style={styles.image}
+        />
       </View>
 
       <SafeAreaView style={styles.footerSafeArea}>

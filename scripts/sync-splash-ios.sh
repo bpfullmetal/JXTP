@@ -3,7 +3,7 @@
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/app/images"
-DST="$ROOT/ios/templateReactNative/splash.xcassets/Splash.imageset"
+DST="$ROOT/ios/jxtp/splash.xcassets/Splash.imageset"
 
 for file in Splash.png Splash-568h@2x.png Splash@3x.png; do
   if [ ! -f "$SRC/$file" ]; then

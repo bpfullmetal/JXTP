@@ -7,9 +7,13 @@
  *
  */
 import * as React from 'react';
+import { useEffect } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
+
+import { syncGalleryImages } from '../ViewController/actions';
+import { listGalleryImagePaths } from 'utils/galleryStorage';
 
 // Screens
 import ImageGallery from '../ImageGallery';
@@ -34,6 +38,25 @@ function RootStack() {
 
 function App() {
   const ref = React.useRef(null);
+  const dispatch = useDispatch();
+
+  useEffect(() => {
+    let cancelled = false;
+
+    listGalleryImagePaths()
+      .then((images) => {
+        if (!cancelled) {
+          dispatch(syncGalleryImages(images));
+        }
+      })
+      .catch((error) => {
+        console.log('Gallery sync failed:', error?.message || error);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [dispatch]);
 
   return (
     <NavigationContainer ref={ref}>

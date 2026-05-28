@@ -11,6 +11,7 @@ import {
   COMPLETE_ONBOARDING,
   DELETE_IMAGE,
   SELECT_IMAGE,
+  SYNC_GALLERY_IMAGES,
   UPDATE_CONTROL_IMAGE,
 } from './constants';
 
@@ -35,6 +36,12 @@ const ControllerReducer = (state = initialState, action) =>
       case ADD_NEW_IMAGE:
         draft.images.push(action.uri);
         draft.isNew = false;
+        break;
+      case SYNC_GALLERY_IMAGES:
+        draft.images = action.images;
+        if (action.images.length > 0) {
+          draft.isNew = false;
+        }
         break;
       case COMPLETE_ONBOARDING:
         draft.isNew = false;

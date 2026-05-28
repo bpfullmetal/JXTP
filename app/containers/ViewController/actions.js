@@ -9,6 +9,7 @@ import {
   COMPLETE_ONBOARDING,
   DELETE_IMAGE,
   SELECT_IMAGE,
+  SYNC_GALLERY_IMAGES,
   UPDATE_CONTROL_IMAGE,
 } from './constants';
 
@@ -22,6 +23,13 @@ export function addNewImage(imageUri) {
   return {
     type: ADD_NEW_IMAGE,
     uri: imageUri,
+  };
+}
+
+export function syncGalleryImages(imageUris) {
+  return {
+    type: SYNC_GALLERY_IMAGES,
+    images: imageUris,
   };
 }
 

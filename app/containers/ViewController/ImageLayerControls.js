@@ -4,7 +4,7 @@
 
 import React from 'react';
 import { Image, ScrollView, Text, TouchableOpacity, View } from 'react-native';
-import Slider from 'react-native-slider';
+import Slider from '@react-native-community/slider';
 
 import EyeOutlineIcon from './EyeOutlineIcon';
 import images from 'images';

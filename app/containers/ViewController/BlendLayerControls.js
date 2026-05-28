@@ -2,22 +2,25 @@
  * Per-layer opacity controls on the blend screen.
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Image, ScrollView, Text, TouchableOpacity, View } from 'react-native';
-import Slider from 'react-native-slider';
+import Slider from '@react-native-community/slider';
 
 import EyeOutlineIcon from './EyeOutlineIcon';
 import TrashOutlineIcon from './TrashOutlineIcon';
 import images from 'images';
-import { DEFAULT_FIRST_IMAGE_TRANSPARENCY } from './constants';
+import { DEFAULT_FIRST_IMAGE_TRANSPARENCY, DEFAULT_NEW_IMAGE_TRANSPARENCY } from './constants';
 import { styles } from './styles';
 
 export function BlendLayerControls({
   layers,
+  onOpacityPreview,
   onOpacityChange,
   onToggleHidden,
   onDeleteLayer,
 }) {
+  const [draggingOpacity, setDraggingOpacity] = useState(null);
+
   if (!layers.length) {
     return null;
   }
@@ -33,9 +36,11 @@ export function BlendLayerControls({
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.blendLayersScrollContent}>
         {layers.map((layer, index) => {
           const isBaseLayer = index === 0;
-          const layerOpacity = isBaseLayer
+          const storedOpacity = isBaseLayer
             ? DEFAULT_FIRST_IMAGE_TRANSPARENCY
-            : layer.transparency ?? DEFAULT_FIRST_IMAGE_TRANSPARENCY;
+            : layer.transparency ?? DEFAULT_NEW_IMAGE_TRANSPARENCY;
+          const layerOpacity =
+            draggingOpacity?.index === index ? draggingOpacity.value : storedOpacity;
 
           return (
             <View key={layer.id} style={styles.blendLayerRow}>
@@ -84,7 +89,14 @@ export function BlendLayerControls({
                   <Slider
                     value={layerOpacity}
                     disabled={isBaseLayer}
-                    onValueChange={(value) => onOpacityChange(index, value)}
+                    onValueChange={(value) => {
+                      setDraggingOpacity({ index, value });
+                      onOpacityPreview(index, value);
+                    }}
+                    onSlidingComplete={(value) => {
+                      setDraggingOpacity(null);
+                      onOpacityChange(index, value);
+                    }}
                     {...sliderOptions}
                   />
                   <Image source={images.opaque} resizeMode="contain" style={styles.transparencySliderImage} />

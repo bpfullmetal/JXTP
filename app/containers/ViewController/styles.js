@@ -143,6 +143,20 @@ export const styles = StyleSheet.create({
     position: 'relative',
     width: deviceWitdh,
     height: deviceWitdh,
+    overflow: 'hidden',
+  },
+  cameraFocusTouchArea: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    zIndex: 1,
+  },
+  focusIndicator: {
+    position: 'absolute',
+    borderWidth: 2,
+    borderColor: '#F9D71C',
+    borderRadius: 2,
+    zIndex: 2,
   },
   cameraPreviewBlock: {
     alignSelf: 'center',
@@ -389,7 +403,7 @@ export const styles = StyleSheet.create({
     display: 'flex',
     flexDirection: 'column',
     overflow: 'hidden',
-    zIndex: 2,
+    zIndex: 4,
   },
   takingPictureGreen: {
     width: deviceWitdh * 1.3,

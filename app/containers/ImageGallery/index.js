@@ -14,6 +14,7 @@ import GalleryTipsModal from './GalleryTipsModal';
 import { styles as viewControllerStyles } from '../ViewController/styles';
 import { styles } from './styles';
 import { selectImage } from '../ViewController/actions';
+import { toGalleryDisplayUri } from 'utils/galleryStorage';
 
 /** Fixed 2×6 placeholder grid; user images cover slots until all are filled. */
 const PLACEHOLDER_GRID_COUNT = 12;
@@ -79,7 +80,11 @@ export function ImageGallery(props) {
                     activeOpacity={0.9}
                     onPress={() => handlerSelectImage(imageUri)}
                   >
-                    <Image source={{ uri: imageUri }} resizeMode="cover" style={styles.galleryImage} />
+                    <Image
+                      source={{ uri: toGalleryDisplayUri(imageUri) }}
+                      resizeMode="cover"
+                      style={styles.galleryImage}
+                    />
                   </TouchableOpacity>
                 ) : null}
               </View>

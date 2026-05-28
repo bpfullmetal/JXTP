@@ -15,7 +15,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-               BuildableName = "jxtp.app"
+               BuildableName = "JXTP.app"
                BlueprintName = "jxtp"
                ReferencedContainer = "container:jxtp.xcodeproj">
             </BuildableReference>
@@ -55,11 +55,18 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-            BuildableName = "jxtp.app"
+            BuildableName = "JXTP.app"
             BlueprintName = "jxtp"
             ReferencedContainer = "container:jxtp.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
+      <EnvironmentVariables>
+         <EnvironmentVariable
+            key = "RCT_METRO_HOST"
+            value = "192.168.1.241"
+            isEnabled = "YES">
+         </EnvironmentVariable>
+      </EnvironmentVariables>
    </LaunchAction>
    <ProfileAction
       buildConfiguration = "Release"
@@ -72,7 +79,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-            BuildableName = "jxtp.app"
+            BuildableName = "JXTP.app"
             BlueprintName = "jxtp"
             ReferencedContainer = "container:jxtp.xcodeproj">
          </BuildableReference>
@@ -83,6 +90,7 @@
    </AnalyzeAction>
    <ArchiveAction
       buildConfiguration = "Release"
+      customArchiveName = "JXTP"
       revealArchiveInOrganizer = "YES">
    </ArchiveAction>
 </Scheme>

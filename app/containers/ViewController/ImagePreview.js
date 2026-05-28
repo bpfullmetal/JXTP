@@ -4,7 +4,7 @@
  *
  */
 
-import React, { createRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dimensions, Image, View } from 'react-native';
 import Slider from '@react-native-community/slider';
 import ImageZoom from 'react-native-image-pan-zoom';
@@ -14,10 +14,23 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useCanvasLayout } from './CanvasLayoutContext';
 import images from 'images';
 import { styles } from './styles';
-import { EXPORT_JPEG_QUALITY } from './constants';
+import { EXPORT_JPEG_QUALITY, IMAGE_ZOOM_PROPS } from './constants';
 import { updateControlImage } from './actions';
 
 const deviceWitdh = Dimensions.get('window').width;
+
+function waitForNextFrames(count = 2) {
+  return new Promise((resolve) => {
+    const tick = (remaining) => {
+      if (remaining <= 0) {
+        resolve();
+        return;
+      }
+      requestAnimationFrame(() => tick(remaining - 1));
+    };
+    tick(count);
+  });
+}
 
 export function ImagePreview(props) {
   // props
@@ -32,13 +45,14 @@ export function ImagePreview(props) {
 
   // state
   const [transparency, setTransparency] = useState(1);
+  const [isCapturing, setIsCapturing] = useState(false);
 
   // redux state
   const isNew = useSelector((state) => state.controller.isNew);
   const newImage = useSelector((state) => state.controller.newImage);
   const originImage = useSelector((state) => state.controller.originImage);
 
-  let viewShotRef = createRef();
+  const viewShotRef = useRef(null);
   const dispatch = useDispatch();
   const extractHandledRef = useRef(false);
 
@@ -77,34 +91,30 @@ export function ImagePreview(props) {
   }, [sourceImage.transparency]);
 
   useEffect(() => {
-    if (extractImageEnabled && sourceImage?.uri) {
-      const savedTransparency = transparentEnabled
-        ? transparency
-        : overlayDisplayOpacity != null
-          ? overlayDisplayOpacity
-          : sourceImage.transparency;
-      if (zoomEnabled) {
-        if (viewShotRef) {
-          viewShotRef.capture().then((uri) => {
-            if (uri) {
-              dispatch(
-                updateControlImage({
-                  image: {
-                    originUri: sourceImage.uri,
-                    uri: uri,
-                    rotate: 0,
-                    transparency: savedTransparency,
-                  },
-                  type: sourceType,
-                }),
-              );
-              if (extractFinished) {
-                extractFinished();
-              }
-            }
-          });
-        }
-      } else {
+    if (!extractImageEnabled || !sourceImage?.uri) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const savedTransparency = transparentEnabled
+      ? transparency
+      : overlayDisplayOpacity != null
+        ? overlayDisplayOpacity
+        : sourceImage.transparency;
+
+    const finishExtract = () => {
+      if (cancelled) {
+        return;
+      }
+
+      if (extractFinished) {
+        extractFinished();
+      }
+    };
+
+    const run = async () => {
+      if (!zoomEnabled) {
         dispatch(
           updateControlImage({
             image: {
@@ -114,11 +124,47 @@ export function ImagePreview(props) {
             type: sourceType,
           }),
         );
-        if (extractFinished) {
-          extractFinished();
+        finishExtract();
+        return;
+      }
+
+      if (!viewShotRef.current?.capture) {
+        return;
+      }
+
+      setIsCapturing(true);
+      try {
+        await waitForNextFrames(2);
+        if (cancelled) {
+          return;
+        }
+        const uri = await viewShotRef.current.capture();
+        if (uri) {
+          dispatch(
+            updateControlImage({
+              image: {
+                originUri: sourceImage.uri,
+                uri,
+                rotate: sourceImage.rotate || 0,
+                transparency: savedTransparency,
+              },
+              type: sourceType,
+            }),
+          );
+        }
+        finishExtract();
+      } finally {
+        if (!cancelled) {
+          setIsCapturing(false);
         }
       }
-    }
+    };
+
+    run();
+
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extractImageEnabled]);
 
@@ -152,12 +198,13 @@ export function ImagePreview(props) {
       <View style={[styles.imagePreviewCotainer, previewFrameStyle]}>
         {zoomEnabled ? (
           <ViewShot
-            ref={(ref) => {
-              if (ref) {
-                viewShotRef = ref;
-              }
-            }}
-            style={[styles.imagePreviewCotainer, previewFrameStyle]}
+            ref={viewShotRef}
+            style={[
+              styles.imagePreviewCotainer,
+              previewFrameStyle,
+              { transform: [{ rotate: `${sourceImage.rotate || 0}deg` }] },
+            ]}
+            collapsable={false}
             options={{ format: 'jpg', quality: EXPORT_JPEG_QUALITY }}>
             <ImageZoom
               key={`${sourceType}-${canvasWidth}x${canvasHeight}-${sourceImage.uri}`}
@@ -165,14 +212,13 @@ export function ImagePreview(props) {
               cropHeight={canvasHeight}
               imageWidth={canvasWidth}
               imageHeight={canvasHeight}
-              enableCenterFocus={false}>
+              {...IMAGE_ZOOM_PROPS}>
               <Image
                 source={{ isStatic: true, uri: sourceImage.uri }}
                 resizeMode="cover"
                 style={{
                   ...previewImageStyle,
-                  transform: [{ rotate: `${sourceImage.rotate}deg` }],
-                  opacity: displayOpacity,
+                  opacity: isCapturing ? 1 : displayOpacity,
                 }}
               />
             </ImageZoom>

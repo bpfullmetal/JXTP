@@ -249,16 +249,20 @@ export const styles = StyleSheet.create({
   blendPreviewStack: {
     position: 'relative',
   },
-  blendProcessingOverlay: {
+  filterPreviewBuilding: {
+    opacity: 0,
+  },
+  blendProcessingLabel: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.2)',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  blendProcessingLabelOpaque: {
+    backgroundColor: '#FFFFFF',
+  },
   blendProcessingText: {
-    marginTop: 8,
     fontSize: 13,
-    color: '#FFFFFF',
+    color: '#666666',
     ...(Platform.OS === 'ios'
       ? { fontFamily: 'AvenirNextCondensed-Medium' }
       : { fontFamily: 'sans-serif-condensed', fontWeight: '500' }),
@@ -311,6 +315,7 @@ export const styles = StyleSheet.create({
   },
   blendLayersScrollContent: {
     paddingVertical: 8,
+    paddingBottom: 48,
   },
   blendLayerRow: {
     flexDirection: 'row',
@@ -778,6 +783,33 @@ export const styles = StyleSheet.create({
   layerPreviewStack: {
     position: 'relative',
     width: deviceWitdh,
+  },
+  layerStackZoomSurface: {
+    zIndex: 2,
+  },
+  positionLayerHint: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 14,
+    alignItems: 'center',
+    zIndex: 12,
+  },
+  positionLayerHintPill: {
+    backgroundColor: 'rgba(0, 0, 0, 0.58)',
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    maxWidth: deviceWitdh - 48,
+  },
+  positionLayerHintText: {
+    color: '#FFFFFF',
+    fontSize: isSmallDevice ? 12 : 13,
+    letterSpacing: 0.2,
+    textAlign: 'center',
+    ...(Platform.OS === 'ios'
+      ? { fontFamily: 'AvenirNextCondensed-Medium' }
+      : { fontFamily: 'sans-serif-condensed', fontWeight: '500' }),
   },
   layerPreviewStackWithThumbnails: {
     marginLeft: LAYER_PREVIEW_LEFT_PADDING,

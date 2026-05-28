@@ -6,7 +6,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Dimensions,
   Image,
@@ -17,6 +16,7 @@ import {
   Text,
 } from 'react-native';
 import { useDispatch, useSelector } from 'react-redux';
+import { useNavigation } from '@react-navigation/native';
 import { TouchableOpacity } from 'react-native-gesture-handler';
 import { launchImageLibrary } from 'react-native-image-picker';
 import ViewShot from 'react-native-view-shot';
@@ -24,7 +24,7 @@ import RNFS from 'react-native-fs';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import BlendLayerControls from './BlendLayerControls';
-import BlendModesList, { MIX_BLEND_MODES } from './BlendModesList';
+import BlendModesList, { BLEND_MODE_TYPES, MIX_BLEND_MODES } from './BlendModesList';
 import CameraPreview, { CAMERA_TYPE, FLASH_IMAGES, FLASH_TYPE } from './CameraPreview';
 import DeleteLayerConfirmModal from './DeleteLayerConfirmModal';
 import EyeOutlineIcon from './EyeOutlineIcon';
@@ -33,6 +33,7 @@ import FooterCircleTextButton from './FooterCircleTextButton';
 import AddAnotherTutorial from './AddAnotherTutorial';
 import PreviewTutorial from './PreviewTutorial';
 import ShootTutorial from './ShootTutorial';
+import PositionLayerHint from './PositionLayerHint';
 import ImageLayerControls from './ImageLayerControls';
 import ImagePreview from './ImagePreview';
 import LayerStackPreview from './LayerStackPreview';
@@ -49,6 +50,8 @@ import {
   CAMERA_MERGED_OVERLAY_TRANSPARENCY,
   DEFAULT_FIRST_IMAGE_TRANSPARENCY,
   DEFAULT_NEW_IMAGE_TRANSPARENCY,
+  applyLayerUriAtIndex,
+  buildDisplayLayerStack,
   buildLayerStack,
   getNewImageTransparency,
   getNewLayerIndex,
@@ -199,6 +202,7 @@ function FooterRotateButton({ onPress }) {
 }
 
 export function ViewController(props) {
+  const navigation = useNavigation();
   const emptyImage = {
     rotate: 0,
     transparency: 1,
@@ -235,13 +239,13 @@ export function ViewController(props) {
   const [footerLeftBtnImg, setFooterLeftBtnImg] = useState(images.buttonCancel);
   const [footerRightBtnImg, setFooterRightBtnImg] = useState(images.buttonUpload);
   const [blendMode, setBlendMode] = useState(MIX_BLEND_MODES[0]); // Blend Mode, default mode = Normal
-  const [isBlendProcessing, setIsBlendProcessing] = useState(false);
   const [shareModalVisible, setShareModalVisible] = useState(false); // visibility for `Share Modal`
   const [flashType, setFlashType] = useState(FLASH_TYPE.OFF);
   const [cameraType, setCameraType] = useState(CAMERA_TYPE.BACK);
   const [projectRatioId, setProjectRatioId] = useState(DEFAULT_PROJECT_RATIO_ID);
 
   const viewShotRef = useRef(null);
+  const layerStackPreviewRef = useRef(null);
   const cameraCaptureRef = useRef(null);
 
   const dispatch = useDispatch();
@@ -446,8 +450,23 @@ export function ViewController(props) {
     }
 
     setBlendLayerStack((prev) => {
-      if (prev.some((item) => item.uri === layer.uri)) {
-        return prev;
+      const matchUri = layer.originUri || layer.uri;
+      const existingIndex = prev.findIndex(
+        (item) => item.uri === layer.uri || (matchUri && item.uri === matchUri),
+      );
+
+      if (existingIndex >= 0) {
+        return prev.map((item, index) =>
+          index === existingIndex
+            ? {
+                ...item,
+                uri: layer.uri,
+                rotate: layer.rotate || 0,
+                hidden: Boolean(layer.hidden),
+                transparency: layer.transparency ?? item.transparency,
+              }
+            : item,
+        );
       }
 
       const isFirst = prev.length === 0;
@@ -466,15 +485,35 @@ export function ViewController(props) {
     });
   }, []);
 
+  const includePendingNewInLayerStack = useMemo(
+    () =>
+      currentControlStep === CONTROL_STEP.ROTATE || currentControlStep === CONTROL_STEP.PREVIEW,
+    [currentControlStep],
+  );
+
+  const displayLayerStack = useMemo(
+    () =>
+      buildDisplayLayerStack(blendLayerStack, newImage, {
+        includePendingNew: includePendingNewInLayerStack,
+        getLayerDataArray,
+        normalizeLayerStack,
+      }),
+    [
+      blendLayerStack,
+      newImage,
+      includePendingNewInLayerStack,
+      getLayerDataArray,
+      normalizeLayerStack,
+    ],
+  );
+
   const layerImages = useMemo(() => {
-    return getLayerDataArray()
-      .filter((layer) => layer.uri)
-      .map((layer, index) => ({
-        id: `layer-${index}`,
-        uri: layer.uri,
-        hidden: Boolean(layer.hidden),
-      }));
-  }, [getLayerDataArray, mixedOriginImages, originImage, newImage]);
+    return displayLayerStack.map((layer, index) => ({
+      id: `layer-${index}`,
+      uri: layer.uri,
+      hidden: Boolean(layer.hidden),
+    }));
+  }, [displayLayerStack]);
 
   const canvasAspectRatio = useMemo(() => getProjectRatioAspect(projectRatioId), [projectRatioId]);
 
@@ -578,31 +617,21 @@ export function ViewController(props) {
       return DEFAULT_FIRST_IMAGE_TRANSPARENCY;
     }
 
-    if (mixedOriginImages.length > 0 && layerIndex >= 0) {
-      if (layerIndex < mixedOriginImages.length && mixedOriginImages[layerIndex]) {
-        return mixedOriginImages[layerIndex].transparency;
-      }
-      const originLayerIndex = getOriginLayerIndex(mixedOriginImages, originImage);
-      if (layerIndex === originLayerIndex) {
-        return originImage.transparency;
-      }
-      return newImage.transparency;
+    const layer = displayLayerStack[layerIndex];
+    if (layer) {
+      return layer.transparency ?? DEFAULT_NEW_IMAGE_TRANSPARENCY;
     }
 
-    if (layerIndex === 0) {
-      return originImage.transparency;
-    }
-    return newImage.transparency;
-  }, [
-    selectedLayer,
-    getLayerIndex,
-    originImage.transparency,
-    newImage.transparency,
-    mixedOriginImages,
-    newImage.uri,
-  ]);
+    return DEFAULT_NEW_IMAGE_TRANSPARENCY;
+  }, [selectedLayer, getLayerIndex, displayLayerStack]);
 
   const prevLayerCountRef = useRef(0);
+
+  useEffect(() => {
+    navigation.setOptions({
+      gestureEnabled: currentControlStep !== CONTROL_STEP.ROTATE,
+    });
+  }, [navigation, currentControlStep]);
 
   useEffect(() => {
     if (
@@ -759,6 +788,32 @@ export function ViewController(props) {
         return;
       }
 
+      const committedLayerCount = blendLayerStack.filter((layer) => layer?.uri).length;
+      const isRotateOrPreview =
+        currentControlStep === CONTROL_STEP.ROTATE ||
+        currentControlStep === CONTROL_STEP.PREVIEW;
+
+      if (isRotateOrPreview && committedLayerCount > 0) {
+        if (layerIndex < committedLayerCount) {
+          setBlendLayerStack((prev) =>
+            prev.map((layer, index) =>
+              index === layerIndex ? { ...layer, ...updates } : layer,
+            ),
+          );
+          return;
+        }
+
+        if (layerIndex === committedLayerCount && newImage.uri) {
+          dispatch(
+            updateControlImage({
+              image: { ...newImage, ...updates },
+              type: 'New',
+            }),
+          );
+          return;
+        }
+      }
+
       if (mixedOriginImages.length > 0) {
         if (layerIndex < mixedOriginImages.length) {
           setMixedOriginImages(
@@ -801,7 +856,7 @@ export function ViewController(props) {
         }),
       );
     },
-    [dispatch, mixedOriginImages, originImage, newImage],
+    [blendLayerStack, currentControlStep, dispatch, mixedOriginImages, originImage, newImage],
   );
 
   const performDeleteLayer = useCallback(
@@ -933,13 +988,19 @@ export function ViewController(props) {
     }
   }, [cameraType]);
 
+  const enterBlendScreen = useCallback(() => {
+    setBlendOpacityPreview(null);
+    setIsBlendOpacityDragging(false);
+    setPreviewControlStep(CONTROL_STEP.ADDJUST);
+    setCurrentControlStep(CONTROL_STEP.BLENDANDSAVE);
+  }, []);
+
   const finalizeImage = useCallback(() => {
     if (!isCameraStepSettled || blendLayerStack.length < 2) {
       return;
     }
-    setPreviewControlStep(CONTROL_STEP.ADDJUST);
-    setCurrentControlStep(CONTROL_STEP.BLENDANDSAVE);
-  }, [blendLayerStack.length, isCameraStepSettled]);
+    enterBlendScreen();
+  }, [blendLayerStack.length, enterBlendScreen, isCameraStepSettled]);
 
   const blendLayers = useMemo(() => {
     return normalizeLayerStack(blendLayerStack).map((layer, index) => ({
@@ -949,11 +1010,11 @@ export function ViewController(props) {
   }, [blendLayerStack, normalizeLayerStack]);
 
   const previewLayers = useMemo(() => {
-    return getLayerDataArray().map((layer, index) => ({
+    return displayLayerStack.map((layer, index) => ({
       ...layer,
       id: `layer-${index}`,
     }));
-  }, [getLayerDataArray, mixedOriginImages, originImage, newImage]);
+  }, [displayLayerStack]);
 
   const useStackPreview = useMemo(() => {
     return (
@@ -971,6 +1032,8 @@ export function ViewController(props) {
 
   const [blendOpacityPreview, setBlendOpacityPreview] = useState(null);
 
+  const [isBlendOpacityDragging, setIsBlendOpacityDragging] = useState(false);
+
   const layersForBlendPreview = useMemo(() => {
     const layers = blendOpacityPreview
       ? blendLayers.map((layer, index) => {
@@ -985,39 +1048,22 @@ export function ViewController(props) {
   useEffect(() => {
     if (currentControlStep !== CONTROL_STEP.BLENDANDSAVE) {
       setBlendOpacityPreview(null);
+      setIsBlendOpacityDragging(false);
     }
   }, [currentControlStep]);
 
-  useEffect(() => {
-    if (currentControlStep !== CONTROL_STEP.BLENDANDSAVE || extractMixedImageEnabled) {
-      setIsBlendProcessing(false);
-      return;
-    }
-
-    setIsBlendProcessing(true);
-    let cancelled = false;
-    const task = InteractionManager.runAfterInteractions(() => {
-      setTimeout(() => {
-        if (!cancelled) {
-          setIsBlendProcessing(false);
-        }
-      }, 220);
-    });
-
-    return () => {
-      cancelled = true;
-      task.cancel();
-    };
-  }, [currentControlStep, extractMixedImageEnabled, blendMode.mode]);
-
   const selectedLayerIndex = getLayerIndex(selectedLayer);
-  const selectedLayerData = getLayerDataArray()[selectedLayerIndex];
+  const selectedLayerData = displayLayerStack[selectedLayerIndex];
   const canAdjustSelectedLayer = selectedLayerIndex > 0;
   const isPendingCaptureLayer =
     currentControlStep === CONTROL_STEP.ROTATE &&
     Boolean(newImage.uri) &&
     selectedLayerData?.uri === newImage.uri;
   const showLayerDeleteButton = canAdjustSelectedLayer && !isPendingCaptureLayer;
+
+  const handleBlendOpacityDragStart = useCallback(() => {
+    setIsBlendOpacityDragging(true);
+  }, []);
 
   const handleBlendOpacityPreview = useCallback((layerIndex, value) => {
     if (layerIndex === 0 || typeof value !== 'number' || Number.isNaN(value)) {
@@ -1027,38 +1073,35 @@ export function ViewController(props) {
     setBlendOpacityPreview((prev) => ({ ...prev, [layerIndex]: clamped }));
   }, []);
 
-  const updateBlendLayerOpacity = useCallback((layerIndex, value) => {
-    if (layerIndex === 0 || typeof value !== 'number' || Number.isNaN(value)) {
-      return;
-    }
-    const clamped = Math.min(1, Math.max(0, value));
-    setBlendLayerStack((prev) =>
-      prev.map((layer, index) =>
-        index === layerIndex ? { ...layer, transparency: clamped } : layer,
-      ),
-    );
-    setBlendOpacityPreview(null);
-  }, []);
+  const updateBlendLayerOpacity = useCallback(
+    (layerIndex, value) => {
+      if (layerIndex === 0 || typeof value !== 'number' || Number.isNaN(value)) {
+        return;
+      }
+      const clamped = Math.min(1, Math.max(0, value));
+      setIsBlendOpacityDragging(false);
+      setBlendOpacityPreview(null);
+      setBlendLayerStack((prev) =>
+        prev.map((layer, index) =>
+          index === layerIndex ? { ...layer, transparency: clamped } : layer,
+        ),
+      );
+    },
+    [],
+  );
 
   const getSelectedLayerImage = useCallback(() => {
     const layerIndex = getLayerIndex(selectedLayer);
 
-    if (mixedOriginImages.length > 0 && layerIndex >= 0) {
-      if (layerIndex < mixedOriginImages.length) {
-        return mixedOriginImages[layerIndex];
-      }
-      const originLayerIndex = getOriginLayerIndex(mixedOriginImages, originImage);
-      if (layerIndex === originLayerIndex) {
-        return originImage;
-      }
-      return newImage;
+    if (layerIndex >= 0 && displayLayerStack[layerIndex]) {
+      return displayLayerStack[layerIndex];
     }
 
     if (layerIndex === 0) {
       return originImage;
     }
     return newImage;
-  }, [selectedLayer, getLayerIndex, mixedOriginImages, originImage, newImage]);
+  }, [selectedLayer, getLayerIndex, displayLayerStack, originImage, newImage]);
 
   const updateSelectedLayerImage = useCallback(
     (updates) => {
@@ -1094,40 +1137,6 @@ export function ViewController(props) {
     [dispatch, originImage],
   );
 
-  // Event handler for right button in the footer
-  const gotoNextStep = useCallback(() => {
-    switch (currentControlStep) {
-      case CONTROL_STEP.ADDJUST:
-        uploadPictureFromGallery();
-        break;
-      case CONTROL_STEP.ROTATE:
-        if (getLayerDataArray().length >= 2) {
-          returnToCameraWithComposite(getLayerDataArray());
-        } else {
-          setPreviewControlStep(currentControlStep);
-          setExtractNewImageEnabled(true);
-          if (originImage.uri) {
-            setExtractOriginImageEnabled(true);
-          }
-        }
-        break;
-      case CONTROL_STEP.PREVIEW:
-        setCurrentControlStep(CONTROL_STEP.BLENDANDSAVE);
-        break;
-      case CONTROL_STEP.BLENDANDSAVE:
-        setBlendOpacityPreview(null);
-        setBlendSaveRequestId((id) => id + 1);
-        setExtractMixedImageEnabled(true);
-        break;
-      case CONTROL_STEP.DONE:
-        setShareModalVisible(true);
-        break;
-      default:
-        break;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentControlStep, originImage.uri, newImage]);
-
   const initializeImages = useCallback((originUri = '', newUri = '') => {
     dispatch(
       updateControlImage({
@@ -1151,8 +1160,28 @@ export function ViewController(props) {
     });
   }, [dispatch, emptyImage]);
 
+  const captureLayerPreviewComposite = useCallback(() => {
+    return new Promise((resolve) => {
+      const runCapture = () => {
+        const shot = viewShotRef.current;
+        if (shot && typeof shot.capture === 'function') {
+          shot
+            .capture({ format: 'jpg', quality: EXPORT_JPEG_QUALITY })
+            .then((uri) => resolve(uri || null))
+            .catch(() => resolve(null));
+        } else {
+          resolve(null);
+        }
+      };
+
+      InteractionManager.runAfterInteractions(() => {
+        requestAnimationFrame(runCapture);
+      });
+    });
+  }, []);
+
   const returnToCameraWithComposite = useCallback(
-    (layerSnapshot) => {
+    (layerSnapshot, compositeUri = null) => {
       const normalizedLayers = normalizeLayerStack(layerSnapshot.filter((layer) => layer?.uri));
       const latestLayer = normalizedLayers[normalizedLayers.length - 1];
       if (latestLayer) {
@@ -1174,6 +1203,11 @@ export function ViewController(props) {
         setIsMergingLayersForCamera(false);
       };
 
+      if (compositeUri) {
+        finish(compositeUri);
+        return;
+      }
+
       const runCapture = () => {
         const shot = viewShotRef.current;
         if (shot && typeof shot.capture === 'function') {
@@ -1192,6 +1226,107 @@ export function ViewController(props) {
     },
     [appendBlendLayer, initializeImages, normalizeLayerStack],
   );
+
+  const commitRotateUse = useCallback(async () => {
+    const committedCount = blendLayerStack.filter((layer) => layer?.uri).length;
+    let snapshot = displayLayerStack.filter((layer) => layer?.uri);
+
+    if (useStackPreview) {
+      const compositeUri = await captureLayerPreviewComposite();
+
+      try {
+        const capturedUri = await layerStackPreviewRef.current?.captureActiveLayer?.();
+        if (capturedUri) {
+          const layerIndex = getLayerIndex(selectedLayer);
+          snapshot = applyLayerUriAtIndex(snapshot, layerIndex, capturedUri);
+
+          if (layerIndex < committedCount) {
+            setBlendLayerStack((prev) =>
+              applyLayerUriAtIndex(
+                normalizeLayerStack(prev.filter((layer) => layer?.uri)),
+                layerIndex,
+                capturedUri,
+              ),
+            );
+          }
+
+          if (
+            layerIndex >= committedCount &&
+            newImage.uri &&
+            snapshot[layerIndex]?.uri === capturedUri
+          ) {
+            dispatch(
+              updateControlImage({
+                image: {
+                  ...newImage,
+                  originUri: newImage.originUri || newImage.uri,
+                  uri: capturedUri,
+                  rotate: snapshot[layerIndex]?.rotate || newImage.rotate || 0,
+                },
+                type: 'New',
+              }),
+            );
+          }
+        }
+      } catch (err) {
+        console.warn('Layer zoom capture failed:', err?.message || err);
+      }
+
+      returnToCameraWithComposite(snapshot, compositeUri);
+      return;
+    }
+
+    if (getLayerDataArray().length >= 2) {
+      returnToCameraWithComposite(getLayerDataArray());
+      return;
+    }
+
+    setPreviewControlStep(currentControlStep);
+    setExtractNewImageEnabled(true);
+    if (originImage.uri) {
+      setExtractOriginImageEnabled(true);
+    }
+  }, [
+    blendLayerStack,
+    currentControlStep,
+    displayLayerStack,
+    dispatch,
+    getLayerDataArray,
+    getLayerIndex,
+    newImage,
+    normalizeLayerStack,
+    originImage.uri,
+    captureLayerPreviewComposite,
+    returnToCameraWithComposite,
+    selectedLayer,
+    useStackPreview,
+  ]);
+
+  // Event handler for right button in the footer
+  const gotoNextStep = useCallback(() => {
+    switch (currentControlStep) {
+      case CONTROL_STEP.ADDJUST:
+        uploadPictureFromGallery();
+        break;
+      case CONTROL_STEP.ROTATE:
+        commitRotateUse();
+        break;
+      case CONTROL_STEP.PREVIEW:
+        enterBlendScreen();
+        break;
+      case CONTROL_STEP.BLENDANDSAVE:
+        setBlendOpacityPreview(null);
+        setBlendSaveRequestId((id) => id + 1);
+        setExtractMixedImageEnabled(true);
+        break;
+      case CONTROL_STEP.DONE:
+        setShareModalVisible(true);
+        break;
+      default:
+        break;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [commitRotateUse, currentControlStep, enterBlendScreen, originImage.uri, newImage]);
 
   const clearCurrentProject = useCallback(() => {
     initializeImages();
@@ -1305,6 +1440,9 @@ export function ViewController(props) {
         cameraCaptureRef.current?.capture?.();
         break;
       case CONTROL_STEP.ROTATE: {
+        if (getLayerIndex(selectedLayer) <= 0) {
+          break;
+        }
         const selectedImage = getSelectedLayerImage();
         updateSelectedLayerImage({ rotate: ((selectedImage.rotate || 0) + 90) % 360 });
         break;
@@ -1316,10 +1454,12 @@ export function ViewController(props) {
         break;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentControlStep, getSelectedLayerImage, updateSelectedLayerImage]);
+  }, [currentControlStep, getLayerIndex, getSelectedLayerImage, selectedLayer, updateSelectedLayerImage]);
 
   // Update blend mode
   const updateBlendMode = useCallback((updatedBlendMode) => {
+    setBlendOpacityPreview(null);
+    setIsBlendOpacityDragging(false);
     setBlendMode(updatedBlendMode);
   }, []);
 
@@ -1499,9 +1639,20 @@ export function ViewController(props) {
                   ref={(ref) => {
                     viewShotRef.current = ref;
                   }}
+                  style={{ width: previewLayout.width, height: previewLayout.height }}
+                  pointerEvents="box-none"
+                  collapsable={false}
                   options={{ format: 'jpg', quality: EXPORT_JPEG_QUALITY }}>
+                  {currentControlStep === CONTROL_STEP.ROTATE && (
+                    <PositionLayerHint active />
+                  )}
                   {useStackPreview ? (
-                    <LayerStackPreview layers={visiblePreviewLayers} />
+                    <LayerStackPreview
+                      ref={layerStackPreviewRef}
+                      layers={visiblePreviewLayers}
+                      zoomEnabled={currentControlStep === CONTROL_STEP.ROTATE}
+                      selectedLayerId={selectedLayer}
+                    />
                   ) : (
                     <React.Fragment>
                       {isShowOriginImage && (
@@ -1611,21 +1762,15 @@ export function ViewController(props) {
                   },
                 ]}>
                 <MixBlendImagePreview
-                  key={blendMode.mode}
                   layers={layersForBlendPreview}
                   blendMode={blendMode}
+                  opacityAdjusting={isBlendOpacityDragging}
                   extractImageEnabled={extractMixedImageEnabled}
                   captureRequestId={blendSaveRequestId}
                   exportWidth={exportLayout.width}
                   exportHeight={exportLayout.height}
                   onExtractImage={handleBlendImageExtracted}
                 />
-                {isBlendProcessing && (
-                  <View style={styles.blendProcessingOverlay} pointerEvents="none">
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                    <Text style={styles.blendProcessingText}>Applying filter...</Text>
-                  </View>
-                )}
               </View>
               {blendModesBesidePreview && (
                 <View style={styles.blendModesColumn}>
@@ -1642,6 +1787,7 @@ export function ViewController(props) {
             )}
             <BlendLayerControls
               layers={blendLayers}
+              onOpacityDragStart={handleBlendOpacityDragStart}
               onOpacityPreview={handleBlendOpacityPreview}
               onOpacityChange={updateBlendLayerOpacity}
               onToggleHidden={toggleLayerHidden}
@@ -1684,12 +1830,16 @@ export function ViewController(props) {
               <View style={styles.btnsGroupWrapper}>
                 <View style={styles.footerBtnWrapper}>
                   <FooterCircleTextButton
-                    label="CANCEL"
+                    label="RETAKE"
                     borderColor="#12A89F"
                     onPress={returnToCameraFromRotate}
                   />
                 </View>
-                <FooterRotateButton onPress={handleControlBtnClicked} />
+                {canAdjustSelectedLayer ? (
+                  <FooterRotateButton onPress={handleControlBtnClicked} />
+                ) : (
+                  <View style={styles.footerBtnWrapper} />
+                )}
                 <View style={styles.footerBtnWrapper}>
                   <FooterCircleTextButton label="USE" borderColor="#F1592B" onPress={gotoNextStep} />
                 </View>

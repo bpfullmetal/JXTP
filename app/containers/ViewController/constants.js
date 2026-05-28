@@ -56,6 +56,9 @@ export const getNewLayerIndex = (mixedOriginImages = [], originImage, newImage) 
 
 export const SKIP_DELETE_LAYER_CONFIRM_KEY = '@jxtp/skipDeleteLayerConfirm';
 
+/** Shown once on the USE (rotate) step to explain pinch/pan. */
+export const SEEN_ROTATE_POSITION_HINT_KEY = '@jxtp/seenRotatePositionHint';
+
 /** Camera JPEG quality (was 0.5 — caused soft/grainy sources). */
 export const CAMERA_CAPTURE_QUALITY = 0.92;
 
@@ -64,3 +67,60 @@ export const EXPORT_JPEG_QUALITY = 1;
 
 /** Gallery picker compression. */
 export const GALLERY_PICKER_QUALITY = 0.92;
+
+/** Shared pinch/pan limits for rotate-step image positioning. */
+export const IMAGE_ZOOM_PROPS = {
+  panToMove: true,
+  pinchToZoom: true,
+  enableCenterFocus: false,
+  minScale: 1,
+  maxScale: 4,
+  maxOverflow: 0,
+};
+
+/** Bake zoom/pan into a layer URI for blend stack / composite handoff. */
+export const applyLayerUriAtIndex = (layers, layerIndex, uri) => {
+  if (!uri || layerIndex < 0 || layerIndex >= layers.length) {
+    return layers;
+  }
+
+  return layers.map((layer, index) => {
+    if (index !== layerIndex) {
+      return layer;
+    }
+
+    return {
+      ...layer,
+      originUri: layer.originUri || layer.uri,
+      uri,
+      rotate: layer.rotate || 0,
+    };
+  });
+};
+
+/**
+ * Layer list for rotate/preview UI: committed photos from blendLayerStack plus the
+ * in-progress capture (redux only keeps a flattened camera composite + new).
+ */
+export const buildDisplayLayerStack = (
+  blendLayerStack,
+  newImage,
+  { includePendingNew, getLayerDataArray, normalizeLayerStack },
+) => {
+  const committed = normalizeLayerStack(blendLayerStack.filter((layer) => layer?.uri));
+
+  if (
+    includePendingNew &&
+    newImage?.uri &&
+    !committed.some((layer) => layer.uri === newImage.uri)
+  ) {
+    return [...committed, { ...newImage }];
+  }
+
+  const fromRedux = getLayerDataArray().filter((layer) => layer?.uri);
+  if (committed.length >= fromRedux.length) {
+    return committed;
+  }
+
+  return fromRedux;
+};

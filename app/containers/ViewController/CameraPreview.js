@@ -13,29 +13,20 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Animated, Image, Platform, Pressable, View } from 'react-native';
+import { Image, Platform, Pressable, View } from 'react-native';
 import { RNCamera } from 'react-native-camera';
 import { useDispatch, useSelector } from 'react-redux';
 
 import { useCanvasLayout } from './CanvasLayoutContext';
 import ImagePreview from './ImagePreview';
+import ShutterCirclesAnimation from './ShutterCirclesAnimation';
 import images from 'images';
 import { styles } from './styles';
 import { updateControlImage } from './actions';
 import { CAMERA_CAPTURE_QUALITY, getNewImageTransparency } from './constants';
 
-const SHUTTER_CIRCLE_SCALE = 1.35;
-const SHUTTER_SLIDE_OFFSET = 50;
-const CAPTURE_CIRCLE_ANIMATION_MS = 500;
 const FOCUS_INDICATOR_SIZE = 72;
 const FOCUS_INDICATOR_VISIBLE_MS = 900;
-
-function getShutterSlideValues(previewWidth, circleSize) {
-  const offScreenRight = previewWidth + SHUTTER_SLIDE_OFFSET;
-  const offScreenLeft = -(circleSize + SHUTTER_SLIDE_OFFSET);
-  const meetCenter = previewWidth / 2 - SHUTTER_SLIDE_OFFSET;
-  return { offScreenRight, offScreenLeft, meetCenter };
-}
 
 export const FLASH_TYPE = {
   AUTO: 'auto',
@@ -81,51 +72,15 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
     alignSelf: 'center',
   };
 
-  const shutterCircleSize = Math.max(canvasWidth, canvasHeight) * SHUTTER_CIRCLE_SCALE;
-  const shutterSlide = useMemo(
-    () => getShutterSlideValues(canvasWidth, shutterCircleSize),
-    [canvasWidth, shutterCircleSize],
-  );
-  const shutterCircleStyles = useMemo(
-    () => ({
-      green: {
-        width: shutterCircleSize,
-        height: shutterCircleSize,
-        marginTop: -shutterCircleSize * 0.058,
-      },
-      orange: {
-        width: shutterCircleSize,
-        height: shutterCircleSize,
-        marginTop: -shutterCircleSize * 0.538,
-      },
-    }),
-    [shutterCircleSize],
-  );
-
-  const slide2LeftAnim = useRef(new Animated.Value(shutterSlide.offScreenRight)).current;
-  const slide2RightAnim = useRef(new Animated.Value(shutterSlide.offScreenLeft)).current;
-
-  const resetCircleAnimation = useCallback(() => {
-    slide2RightAnim.stopAnimation();
-    slide2LeftAnim.stopAnimation();
-    slide2LeftAnim.setValue(shutterSlide.offScreenRight);
-    slide2RightAnim.setValue(shutterSlide.offScreenLeft);
-  }, [shutterSlide, slide2LeftAnim, slide2RightAnim]);
-
-  useEffect(() => {
-    resetCircleAnimation();
-  }, [resetCircleAnimation]);
-
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      resetCircleAnimation();
       if (focusIndicatorTimerRef.current) {
         clearTimeout(focusIndicatorTimerRef.current);
       }
     };
-  }, [resetCircleAnimation]);
+  }, []);
 
   const autoFocusPointOfInterest = useMemo(() => {
     if (!focusPoint) {
@@ -173,24 +128,6 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
     [onCapturingChange],
   );
 
-  const startCircleAnimation = useCallback(() => {
-    slide2RightAnim.setValue(shutterSlide.offScreenLeft);
-    slide2LeftAnim.setValue(shutterSlide.offScreenRight);
-
-    Animated.parallel([
-      Animated.timing(slide2RightAnim, {
-        toValue: -shutterSlide.meetCenter,
-        duration: CAPTURE_CIRCLE_ANIMATION_MS,
-        useNativeDriver: false,
-      }),
-      Animated.timing(slide2LeftAnim, {
-        toValue: shutterSlide.meetCenter,
-        duration: CAPTURE_CIRCLE_ANIMATION_MS,
-        useNativeDriver: false,
-      }),
-    ]).start();
-  }, [shutterSlide, slide2LeftAnim, slide2RightAnim]);
-
   const takePicture = useCallback(async () => {
     if (!cameraRef.current || isCapturingRef.current) {
       return;
@@ -198,7 +135,6 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
 
     isCapturingRef.current = true;
     setCapturing(true);
-    startCircleAnimation();
 
     const overlayOpacity = useMergedOverlayOpacity
       ? originImage.transparency
@@ -235,27 +171,16 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
         );
       }
 
-      resetCircleAnimation();
       isCapturingRef.current = false;
       setCapturing(false);
       onSucceed?.(data);
     } catch (error) {
       if (isMountedRef.current) {
-        resetCircleAnimation();
         isCapturingRef.current = false;
         setCapturing(false);
       }
     }
-  }, [
-    dispatch,
-    hasLayerUnderNewCapture,
-    onSucceed,
-    originImage,
-    resetCircleAnimation,
-    setCapturing,
-    startCircleAnimation,
-    useMergedOverlayOpacity,
-  ]);
+  }, [dispatch, hasLayerUnderNewCapture, onSucceed, originImage, setCapturing, useMergedOverlayOpacity]);
 
   useImperativeHandle(ref, () => ({ capture: takePicture }), [takePicture]);
 
@@ -316,16 +241,7 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
           />
         </View>
 
-        {takingPicture && (
-          <View style={styles.takingPicture} pointerEvents="none">
-            <Animated.View style={{ ...shutterCircleStyles.green, marginLeft: slide2RightAnim }}>
-              <Image source={images.bigGreen} style={shutterCircleStyles.green} />
-            </Animated.View>
-            <Animated.View style={{ ...shutterCircleStyles.orange, marginLeft: slide2LeftAnim }}>
-              <Image source={images.bigOrange} style={shutterCircleStyles.orange} />
-            </Animated.View>
-          </View>
-        )}
+        <ShutterCirclesAnimation active={takingPicture} width={canvasWidth} height={canvasHeight} />
       </View>
     </View>
   );

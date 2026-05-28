@@ -12,24 +12,68 @@ import images from 'images';
 import { DEFAULT_FIRST_IMAGE_TRANSPARENCY, DEFAULT_NEW_IMAGE_TRANSPARENCY } from './constants';
 import { styles } from './styles';
 
+const SLIDER_STEP = 0.01;
+
+const sliderOptions = {
+  minimumTrackTintColor: 'lightgrey',
+  maximumTrackTintColor: 'darkgrey',
+  style: styles.blendLayerOpacitySlider,
+  step: SLIDER_STEP,
+};
+
+/**
+ * Owns drag state so parent preview updates do not re-control the Slider thumb.
+ */
+const BlendLayerOpacitySlider = React.memo(function BlendLayerOpacitySlider({
+  layerIndex,
+  storedOpacity,
+  disabled,
+  onPreviewRef,
+  onChangeRef,
+  onDragStartRef,
+}) {
+  const [dragValue, setDragValue] = useState(null);
+  const sliderValue = dragValue != null ? dragValue : storedOpacity;
+
+  return (
+    <Slider
+      value={sliderValue}
+      disabled={disabled}
+      onSlidingStart={() => {
+        onDragStartRef.current?.();
+      }}
+      onValueChange={(value) => {
+        setDragValue(value);
+        onPreviewRef.current?.(layerIndex, value);
+      }}
+      onSlidingComplete={(value) => {
+        onChangeRef.current?.(layerIndex, value);
+        setDragValue(null);
+      }}
+      {...sliderOptions}
+    />
+  );
+});
+
 export function BlendLayerControls({
   layers,
+  onOpacityDragStart,
   onOpacityPreview,
   onOpacityChange,
   onToggleHidden,
   onDeleteLayer,
 }) {
-  const [draggingOpacity, setDraggingOpacity] = useState(null);
+  const onPreviewRef = React.useRef(onOpacityPreview);
+  const onChangeRef = React.useRef(onOpacityChange);
+  const onDragStartRef = React.useRef(onOpacityDragStart);
+
+  onPreviewRef.current = onOpacityPreview;
+  onChangeRef.current = onOpacityChange;
+  onDragStartRef.current = onOpacityDragStart;
 
   if (!layers.length) {
     return null;
   }
-
-  const sliderOptions = {
-    minimumTrackTintColor: 'lightgrey',
-    maximumTrackTintColor: 'darkgrey',
-    style: styles.blendLayerOpacitySlider,
-  };
 
   return (
     <View style={styles.blendLayersPanel}>
@@ -39,8 +83,6 @@ export function BlendLayerControls({
           const storedOpacity = isBaseLayer
             ? DEFAULT_FIRST_IMAGE_TRANSPARENCY
             : layer.transparency ?? DEFAULT_NEW_IMAGE_TRANSPARENCY;
-          const layerOpacity =
-            draggingOpacity?.index === index ? draggingOpacity.value : storedOpacity;
 
           return (
             <View key={layer.id} style={styles.blendLayerRow}>
@@ -86,18 +128,13 @@ export function BlendLayerControls({
                     isBaseLayer && styles.opacitySliderContainerDisabled,
                   ]}>
                   <Image source={images.transparent} resizeMode="contain" style={styles.transparencySliderImage} />
-                  <Slider
-                    value={layerOpacity}
+                  <BlendLayerOpacitySlider
+                    layerIndex={index}
+                    storedOpacity={storedOpacity}
                     disabled={isBaseLayer}
-                    onValueChange={(value) => {
-                      setDraggingOpacity({ index, value });
-                      onOpacityPreview(index, value);
-                    }}
-                    onSlidingComplete={(value) => {
-                      setDraggingOpacity(null);
-                      onOpacityChange(index, value);
-                    }}
-                    {...sliderOptions}
+                    onPreviewRef={onPreviewRef}
+                    onChangeRef={onChangeRef}
+                    onDragStartRef={onDragStartRef}
                   />
                   <Image source={images.opaque} resizeMode="contain" style={styles.transparencySliderImage} />
                 </View>

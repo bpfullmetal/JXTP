@@ -4,8 +4,8 @@
  * Layer opacity uses RGBA (filter-kit ignores Image style opacity in blends).
  */
 
-import React, { useEffect, useMemo, useRef } from 'react';
-import { Image, InteractionManager, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Image, InteractionManager, StyleSheet, Text, View } from 'react-native';
 import ViewShot from 'react-native-view-shot';
 import {
   ColorBlend,
@@ -47,16 +47,41 @@ const BLEND_COMPONENTS = {
   [BLEND_MODE_TYPES.BLEND_COLOR]: ColorBlend,
 };
 
-/** Preview: allow filter-kit caches while adjusting opacity/mode (much cheaper). */
-const BLEND_PROPS_PREVIEW = {
+const BLEND_PROPS_BASE = {
   resizeCanvasTo: 'dstImage',
 };
 
-/** Export/save: bust caches so the extracted JPEG matches the final stack. */
-const BLEND_PROPS_EXPORT = {
+/** Live preview: bust intermediate caches only (disableCache causes white flashes while dragging). */
+const BLEND_PROPS_PREVIEW = {
+  ...BLEND_PROPS_BASE,
   disableIntermediateCaches: true,
-  resizeCanvasTo: 'dstImage',
 };
+
+/** Export/save: full cache bust so the extracted JPEG matches the final stack. */
+const BLEND_PROPS_EXPORT = {
+  ...BLEND_PROPS_PREVIEW,
+  disableCache: true,
+};
+
+export function buildBlendProps(extractImageEnabled) {
+  return extractImageEnabled ? BLEND_PROPS_EXPORT : BLEND_PROPS_PREVIEW;
+}
+
+export function layersOpacitySignature(layers) {
+  return layersOpacitySignatureUpTo(layers, layers.length - 1);
+}
+
+/** Opacity signature through layer `throughIndex` — used so only affected blend steps remount. */
+export function layersOpacitySignatureUpTo(layers, throughIndex) {
+  return layers
+    .slice(0, throughIndex + 1)
+    .map((layer, index) => `${index}:${layerOpacityKey(layer)}`)
+    .join('|');
+}
+
+function layerOpacityKey(layer) {
+  return layerOpacity(layer).toFixed(3);
+}
 
 function layerOpacity(layer) {
   const value = layer?.transparency;
@@ -95,8 +120,17 @@ function renderLayerImage(layer, position = 'relative') {
     return image;
   }
 
-  // Alpha only — white RGB channels lighten semi-transparent pixels in saved blends.
-  return <RGBA image={image} alpha={opacity} />;
+  // Alpha only — keep RGB at 1 so semi-transparent pixels do not lighten the composite.
+  return (
+    <RGBA
+      key={`rgba-${layer.uri}-${layerOpacityKey(layer)}`}
+      image={image}
+      red={1}
+      green={1}
+      blue={1}
+      alpha={opacity}
+    />
+  );
 }
 
 function renderNormalStack(layers) {
@@ -208,7 +242,7 @@ function buildInvertBlend(layers, blendProps, extractProps = {}) {
 
     composite = (
       <PlusBlend
-        key={`invert-blend-${layer.id || layer.uri}-${i}`}
+        key={`invert-blend-${layer.id || layer.uri}-${i}-${layersOpacitySignatureUpTo(layers, i)}`}
         dstImage={composite}
         {...(isFirstStep ? { dstTransform: layerTransform(layers[0]) } : {})}
         srcImage={renderInvertedLayerImage(layer)}
@@ -245,7 +279,7 @@ function buildSequentialBlend(layers, BlendComponent, blendProps, extractProps =
 
     composite = (
       <BlendComponent
-        key={`blend-step-${layer.id || layer.uri}-${i}`}
+        key={`blend-step-${layer.id || layer.uri}-${i}-${layersOpacitySignatureUpTo(layers, i)}`}
         dstImage={composite}
         {...(isFirstStep ? { dstTransform: layerTransform(layers[0]) } : {})}
         srcImage={renderLayerImage(layer)}
@@ -259,10 +293,90 @@ function buildSequentialBlend(layers, BlendComponent, blendProps, extractProps =
   return composite;
 }
 
+function BlendProcessingLabel({ visible, opaque = false }) {
+  if (!visible) {
+    return null;
+  }
+
+  return (
+    <View
+      style={[styles.blendProcessingLabel, opaque && styles.blendProcessingLabelOpaque]}
+      pointerEvents="none">
+      <Text style={styles.blendProcessingText}>Processing...</Text>
+    </View>
+  );
+}
+
+/**
+ * Keeps the last finished filter preview on screen while the next one renders underneath.
+ * Swaps only after onFilteringFinish — no white overlay or loading animation on top.
+ */
+function SmoothFilterBlendPreview({ revision, preview }) {
+  const readyNodeRef = useRef(null);
+  const [readyRevision, setReadyRevision] = useState(null);
+
+  const commitPreview = useCallback(
+    (node) => {
+      readyNodeRef.current = node;
+      setReadyRevision(revision);
+    },
+    [revision],
+  );
+
+  const handleFilteringFinish = useCallback(() => {
+    commitPreview(preview);
+  }, [commitPreview, preview]);
+
+  const handleFilteringError = useCallback(() => {
+    commitPreview(preview);
+  }, [commitPreview, preview]);
+
+  const previewWithCallbacks = useMemo(() => {
+    if (!preview) {
+      return null;
+    }
+
+    return React.cloneElement(preview, {
+      onFilteringFinish: handleFilteringFinish,
+      onFilteringError: handleFilteringError,
+    });
+  }, [preview, handleFilteringFinish, handleFilteringError]);
+
+  if (!previewWithCallbacks) {
+    return <View style={styles.imageBlendPreviewCotainer} />;
+  }
+
+  const isProcessing = readyRevision === null || readyRevision !== revision;
+
+  if (readyRevision === null) {
+    return (
+      <View style={styles.imageBlendPreviewCotainer}>
+        {previewWithCallbacks}
+        <BlendProcessingLabel visible opaque />
+      </View>
+    );
+  }
+
+  if (readyRevision === revision) {
+    return <View style={styles.imageBlendPreviewCotainer}>{readyNodeRef.current}</View>;
+  }
+
+  return (
+    <View style={styles.imageBlendPreviewCotainer}>
+      {readyNodeRef.current}
+      <View style={[StyleSheet.absoluteFill, styles.filterPreviewBuilding]} pointerEvents="none">
+        {previewWithCallbacks}
+      </View>
+      <BlendProcessingLabel visible={isProcessing} />
+    </View>
+  );
+}
+
 function MixBlendImagePreview(props) {
   const {
     layers = [],
     blendMode = { mode: BLEND_MODE_TYPES.BLEND_NORMAL },
+    opacityAdjusting = false,
     extractImageEnabled,
     captureRequestId = 0,
     exportWidth = 0,
@@ -288,12 +402,22 @@ function MixBlendImagePreview(props) {
     [extractImageEnabled, onExtractImage],
   );
 
+  const layerOpacitySignature = useMemo(
+    () => layersOpacitySignature(visibleLayers),
+    [visibleLayers],
+  );
+
+  const filterPreviewRevision = useMemo(
+    () => `${blendMode.mode}|${layerOpacitySignature}`,
+    [blendMode.mode, layerOpacitySignature],
+  );
+
   const filteredPreview = useMemo(() => {
-    if (!visibleLayers.length) {
+    if (!visibleLayers.length || (opacityAdjusting && !extractImageEnabled)) {
       return null;
     }
 
-    const blendProps = extractImageEnabled ? BLEND_PROPS_EXPORT : BLEND_PROPS_PREVIEW;
+    const blendProps = buildBlendProps(extractImageEnabled);
 
     if (blendMode.mode === BLEND_MODE_TYPES.BLEND_INVERT) {
       return buildInvertBlend(visibleLayers, blendProps, extractProps);
@@ -305,10 +429,22 @@ function MixBlendImagePreview(props) {
     }
 
     return buildSequentialBlend(visibleLayers, BlendComponent, blendProps, extractProps);
-  }, [visibleLayers, blendMode.mode, extractImageEnabled, extractProps]);
+  }, [
+    visibleLayers,
+    layerOpacitySignature,
+    blendMode.mode,
+    extractImageEnabled,
+    extractProps,
+    opacityAdjusting,
+  ]);
 
   if (!visibleLayers.length) {
     return <View />;
+  }
+
+  // While dragging opacity, use instant normal compositing; filter reapplies on release.
+  if (opacityAdjusting && !extractImageEnabled && blendMode.mode !== BLEND_MODE_TYPES.BLEND_NORMAL) {
+    return renderNormalStack(visibleLayers);
   }
 
   if (blendMode.mode === BLEND_MODE_TYPES.BLEND_NORMAL) {
@@ -330,7 +466,9 @@ function MixBlendImagePreview(props) {
     if (extractImageEnabled) {
       return filteredPreview;
     }
-    return <View style={styles.imageBlendPreviewCotainer}>{filteredPreview}</View>;
+    return (
+      <SmoothFilterBlendPreview revision={filterPreviewRevision} preview={filteredPreview} />
+    );
   }
 
   if (!BLEND_COMPONENTS[blendMode.mode]) {
@@ -352,39 +490,7 @@ function MixBlendImagePreview(props) {
     return filteredPreview;
   }
 
-  return <View style={styles.imageBlendPreviewCotainer}>{filteredPreview}</View>;
+  return <SmoothFilterBlendPreview revision={filterPreviewRevision} preview={filteredPreview} />;
 }
 
-function areBlendPreviewPropsEqual(prev, next) {
-  if (prev.extractImageEnabled !== next.extractImageEnabled) {
-    return false;
-  }
-  if (prev.captureRequestId !== next.captureRequestId) {
-    return false;
-  }
-  if (prev.blendMode.mode !== next.blendMode.mode) {
-    return false;
-  }
-  if (prev.onExtractImage !== next.onExtractImage) {
-    return false;
-  }
-  if (prev.layers.length !== next.layers.length) {
-    return false;
-  }
-  for (let i = 0; i < prev.layers.length; i += 1) {
-    const a = prev.layers[i];
-    const b = next.layers[i];
-    if (
-      a.id !== b.id ||
-      a.uri !== b.uri ||
-      a.hidden !== b.hidden ||
-      (a.rotate || 0) !== (b.rotate || 0) ||
-      (a.transparency ?? 1) !== (b.transparency ?? 1)
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-export default React.memo(MixBlendImagePreview, areBlendPreviewPropsEqual);
+export default MixBlendImagePreview;

@@ -57,6 +57,9 @@ import {
   getNewLayerIndex,
   getOriginLayerIndex,
   hasLayerUnderNewCapture,
+  LIVE_PREVIEW_OPACITY_STEP,
+  MAX_PROJECT_LAYERS,
+  MAX_PROJECT_LAYERS_MESSAGE,
   SKIP_DELETE_LAYER_CONFIRM_KEY,
   CAMERA_CAPTURE_QUALITY,
   EXPORT_JPEG_QUALITY,
@@ -610,6 +613,12 @@ export function ViewController(props) {
 
   const showFinalizeButton = isCameraStepSettled && blendLayerStack.length >= 2;
 
+  const committedLayerCount = useMemo(
+    () => blendLayerStack.filter((layer) => layer?.uri).length,
+    [blendLayerStack],
+  );
+  const isAtLayerCap = committedLayerCount >= MAX_PROJECT_LAYERS;
+
   const selectedLayerTransparency = useMemo(() => {
     const layerIndex = getLayerIndex(selectedLayer);
 
@@ -1061,7 +1070,10 @@ export function ViewController(props) {
     selectedLayerData?.uri === newImage.uri;
   const showLayerDeleteButton = canAdjustSelectedLayer && !isPendingCaptureLayer;
 
+  const lastPreviewOpacityRef = useRef({});
+
   const handleBlendOpacityDragStart = useCallback(() => {
+    lastPreviewOpacityRef.current = {};
     setIsBlendOpacityDragging(true);
   }, []);
 
@@ -1070,7 +1082,14 @@ export function ViewController(props) {
       return;
     }
     const clamped = Math.min(1, Math.max(0, value));
-    setBlendOpacityPreview((prev) => ({ ...prev, [layerIndex]: clamped }));
+    // Quantize so the GPU filter re-runs ~20x across the range (not on every 0.01 slider step).
+    const quantized =
+      Math.round(clamped / LIVE_PREVIEW_OPACITY_STEP) * LIVE_PREVIEW_OPACITY_STEP;
+    if (lastPreviewOpacityRef.current[layerIndex] === quantized) {
+      return;
+    }
+    lastPreviewOpacityRef.current[layerIndex] = quantized;
+    setBlendOpacityPreview((prev) => ({ ...prev, [layerIndex]: quantized }));
   }, []);
 
   const updateBlendLayerOpacity = useCallback(
@@ -1437,6 +1456,10 @@ export function ViewController(props) {
   const handleControlBtnClicked = useCallback(() => {
     switch (currentControlStep) {
       case CONTROL_STEP.ADDJUST:
+        if (isAtLayerCap) {
+          Alert.alert(MAX_PROJECT_LAYERS_MESSAGE);
+          break;
+        }
         cameraCaptureRef.current?.capture?.();
         break;
       case CONTROL_STEP.ROTATE: {
@@ -1454,7 +1477,7 @@ export function ViewController(props) {
         break;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentControlStep, getLayerIndex, getSelectedLayerImage, selectedLayer, updateSelectedLayerImage]);
+  }, [currentControlStep, getLayerIndex, getSelectedLayerImage, isAtLayerCap, selectedLayer, updateSelectedLayerImage]);
 
   // Update blend mode
   const updateBlendMode = useCallback((updatedBlendMode) => {
@@ -1500,6 +1523,11 @@ export function ViewController(props) {
 
   // Upload a picture from photos or gallery
   const uploadPictureFromGallery = useCallback(() => {
+    if (isAtLayerCap) {
+      Alert.alert(MAX_PROJECT_LAYERS_MESSAGE);
+      return;
+    }
+
     const pickerOptions = {
       mediaType: 'photo',
       quality: GALLERY_PICKER_QUALITY,
@@ -1561,6 +1589,7 @@ export function ViewController(props) {
   }, [
     dispatch,
     hasLayerUnderNewCaptureFlag,
+    isAtLayerCap,
     mixedOriginImages.length,
     newImage,
     originImage,
@@ -1732,6 +1761,7 @@ export function ViewController(props) {
               <ImageLayerControls
                 showThumbnails={showLayerThumbnails && !thumbnailsBesidePreview}
                 showOpacitySlider
+                opacityHintEnabled={showMergedOpacityOnCamera}
                 thumbnailPlacement="below"
                 layers={layerImages}
                 selectedLayerId={selectedLayer}
@@ -1769,6 +1799,8 @@ export function ViewController(props) {
                   captureRequestId={blendSaveRequestId}
                   exportWidth={exportLayout.width}
                   exportHeight={exportLayout.height}
+                  previewWidth={previewLayout.width}
+                  previewHeight={previewLayout.height}
                   onExtractImage={handleBlendImageExtracted}
                 />
               </View>

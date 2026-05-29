@@ -77,3 +77,25 @@ export function computeExportSize(previewSize) {
     scale,
   };
 }
+
+/**
+ * Cap (in device pixels) for live-preview source decode/compositing. Keeps the on-screen
+ * blend preview light on memory/GPU while the saved export still renders at full export size.
+ */
+export const PREVIEW_MAX_DECODE_PX = 900;
+
+/**
+ * Scale (0–1] to render the live preview at. We shrink the layout box so iOS decodes smaller
+ * textures, then visually scale the box back up to fill the preview area. Export is unaffected.
+ */
+export function computePreviewRenderScale(
+  previewSize,
+  pixelRatio = PixelRatio.get(),
+  maxDecodePx = PREVIEW_MAX_DECODE_PX,
+) {
+  const longestPx = Math.max(previewSize?.width || 0, previewSize?.height || 0) * pixelRatio;
+  if (!longestPx) {
+    return 1;
+  }
+  return Math.min(1, maxDecodePx / longestPx);
+}

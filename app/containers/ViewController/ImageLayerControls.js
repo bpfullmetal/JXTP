@@ -2,12 +2,14 @@
  * Thumbnail strip + opacity slider for stacked image layers.
  */
 
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Image, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import Slider from '@react-native-community/slider';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import EyeOutlineIcon from './EyeOutlineIcon';
 import images from 'images';
+import { SEEN_ADJUST_OPACITY_HINT_KEY } from './constants';
 import { styles } from './styles';
 
 function LayerThumbnailList({ layers, selectedLayerId, onSelectLayer, vertical = false, scrollHeight }) {
@@ -60,10 +62,50 @@ export function ImageLayerControls({
   opacitySliderDisabled = false,
   showThumbnails = true,
   showOpacitySlider = true,
+  opacityHintEnabled = false,
   thumbnailPlacement = 'below',
   previewHeight,
 }) {
   const showThumbnailStrip = showThumbnails && layers.length > 1;
+
+  const hintEligible = opacityHintEnabled && showOpacitySlider && !opacitySliderDisabled;
+  const [showOpacityHint, setShowOpacityHint] = useState(false);
+
+  useEffect(() => {
+    if (!hintEligible) {
+      setShowOpacityHint(false);
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    AsyncStorage.getItem(SEEN_ADJUST_OPACITY_HINT_KEY)
+      .then((seen) => {
+        if (!cancelled && seen !== '1') {
+          setShowOpacityHint(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setShowOpacityHint(true);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hintEligible]);
+
+  const dismissOpacityHint = useCallback(() => {
+    setShowOpacityHint(false);
+    AsyncStorage.setItem(SEEN_ADJUST_OPACITY_HINT_KEY, '1').catch(() => {});
+  }, []);
+
+  const handleSlidingStart = useCallback(() => {
+    if (showOpacityHint) {
+      dismissOpacityHint();
+    }
+  }, [showOpacityHint, dismissOpacityHint]);
 
   if (thumbnailPlacement === 'right' && showThumbnailStrip) {
     return (
@@ -100,19 +142,30 @@ export function ImageLayerControls({
       )}
 
       {showOpacitySlider && (
-        <View
-          style={[
-            styles.opacitySliderContainer,
-            opacitySliderDisabled && styles.opacitySliderContainerDisabled,
-          ]}>
-          <Image source={images.transparent} resizeMode="contain" style={styles.transparencySliderImage} />
-          <Slider
-            value={transparency}
-            disabled={opacitySliderDisabled}
-            onValueChange={onTransparencyChange}
-            {...sliderOptions}
-          />
-          <Image source={images.opaque} resizeMode="contain" style={styles.transparencySliderImage} />
+        <View style={styles.opacitySliderWrapper}>
+          {showOpacityHint && (
+            <Image
+              source={images.adjustTrans}
+              resizeMode="contain"
+              style={styles.adjustTransTip}
+              pointerEvents="none"
+            />
+          )}
+          <View
+            style={[
+              styles.opacitySliderContainer,
+              opacitySliderDisabled && styles.opacitySliderContainerDisabled,
+            ]}>
+            <Image source={images.transparent} resizeMode="contain" style={styles.transparencySliderImage} />
+            <Slider
+              value={transparency}
+              disabled={opacitySliderDisabled}
+              onSlidingStart={handleSlidingStart}
+              onValueChange={onTransparencyChange}
+              {...sliderOptions}
+            />
+            <Image source={images.opaque} resizeMode="contain" style={styles.transparencySliderImage} />
+          </View>
         </View>
       )}
     </View>

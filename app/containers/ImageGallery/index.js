@@ -7,17 +7,44 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, SafeAreaView, ScrollView, TouchableOpacity, TouchableWithoutFeedback, View } from 'react-native';
 import { connect, useDispatch } from 'react-redux';
+import { useFocusEffect } from '@react-navigation/native';
 
 import images from 'images';
 import { HeaderSafeArea } from '../ViewController';
 import GalleryTipsModal from './GalleryTipsModal';
 import { styles as viewControllerStyles } from '../ViewController/styles';
 import { styles } from './styles';
-import { selectImage } from '../ViewController/actions';
-import { toGalleryDisplayUri } from 'utils/galleryStorage';
+import { selectImage, syncGalleryImages } from '../ViewController/actions';
+import { listGalleryImagePaths, toGalleryDisplayUri } from 'utils/galleryStorage';
 
 /** Fixed 2×6 placeholder grid; user images cover slots until all are filled. */
-const PLACEHOLDER_GRID_COUNT = 12;
+const PLACEHOLDER_GRID_COUNT = 8;
+
+/**
+ * Single grid cell. Keeps the placeholder behind the photo so a slow/failed
+ * decode shows the placeholder instead of an empty gap, and retries a few
+ * times if a local file:// image fails to load on first mount.
+ */
+function GalleryImageCell({ uri, onPress }) {
+  const [retryToken, setRetryToken] = useState(0);
+
+  return (
+    <View style={styles.imageContainer}>
+      <Image source={images.previewBackground} resizeMode="cover" style={styles.placeholderImage} />
+      {uri ? (
+        <TouchableOpacity style={styles.galleryImageTouch} activeOpacity={0.9} onPress={onPress}>
+          <Image
+            key={`${uri}-${retryToken}`}
+            source={{ uri: toGalleryDisplayUri(uri) }}
+            resizeMode="cover"
+            style={styles.galleryImage}
+            onError={() => setRetryToken((token) => (token < 3 ? token + 1 : token))}
+          />
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
 
 export function ImageGallery(props) {
   const { gallery, isNew } = props;
@@ -36,6 +63,28 @@ export function ImageGallery(props) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gallery, isNew]);
+
+  // Re-list the gallery folder whenever this screen gains focus so the grid
+  // reflects what's actually on disk (covers first load + newly saved images).
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+
+      listGalleryImagePaths()
+        .then((paths) => {
+          if (!cancelled) {
+            dispatch(syncGalleryImages(paths));
+          }
+        })
+        .catch((error) => {
+          console.log('Gallery refresh failed:', error?.message || error);
+        });
+
+      return () => {
+        cancelled = true;
+      };
+    }, [dispatch]),
+  );
 
   const handlerSelectImage = useCallback(
     (imageUri) => {
@@ -63,31 +112,13 @@ export function ImageGallery(props) {
         >
           {Array.from({ length: slotCount }, (_value, index) => {
             const imageUri = gallery[index];
-            const showPlaceholder = index < PLACEHOLDER_GRID_COUNT;
 
             return (
-              <View style={styles.imageContainer} key={`gallery-slot-${index}`}>
-                {showPlaceholder ? (
-                  <Image
-                    source={images.previewBackground}
-                    resizeMode="cover"
-                    style={styles.placeholderImage}
-                  />
-                ) : null}
-                {imageUri ? (
-                  <TouchableOpacity
-                    style={styles.galleryImageTouch}
-                    activeOpacity={0.9}
-                    onPress={() => handlerSelectImage(imageUri)}
-                  >
-                    <Image
-                      source={{ uri: toGalleryDisplayUri(imageUri) }}
-                      resizeMode="cover"
-                      style={styles.galleryImage}
-                    />
-                  </TouchableOpacity>
-                ) : null}
-              </View>
+              <GalleryImageCell
+                key={`gallery-slot-${index}`}
+                uri={imageUri}
+                onPress={imageUri ? () => handlerSelectImage(imageUri) : undefined}
+              />
             );
           })}
         </ScrollView>

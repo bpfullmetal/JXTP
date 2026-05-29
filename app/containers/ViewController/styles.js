@@ -306,6 +306,11 @@ export const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  previewScaleOuter: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
   blendLayersPanel: {
     width: deviceWitdh,
     flex: 1,

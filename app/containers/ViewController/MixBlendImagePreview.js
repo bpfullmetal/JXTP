@@ -28,6 +28,7 @@ import {
 
 import { BLEND_MODE_TYPES } from './BlendModesList';
 import { EXPORT_JPEG_QUALITY } from './constants';
+import { computePreviewRenderScale } from './previewLayout';
 import { styles } from './styles';
 
 const BLEND_COMPONENTS = {
@@ -311,7 +312,7 @@ function BlendProcessingLabel({ visible, opaque = false }) {
  * Keeps the last finished filter preview on screen while the next one renders underneath.
  * Swaps only after onFilteringFinish — no white overlay or loading animation on top.
  */
-function SmoothFilterBlendPreview({ revision, preview }) {
+function SmoothFilterBlendPreview({ revision, preview, suppressLabel = false }) {
   const readyNodeRef = useRef(null);
   const [readyRevision, setReadyRevision] = useState(null);
 
@@ -367,7 +368,7 @@ function SmoothFilterBlendPreview({ revision, preview }) {
       <View style={[StyleSheet.absoluteFill, styles.filterPreviewBuilding]} pointerEvents="none">
         {previewWithCallbacks}
       </View>
-      <BlendProcessingLabel visible={isProcessing} />
+      <BlendProcessingLabel visible={isProcessing && !suppressLabel} />
     </View>
   );
 }
@@ -381,12 +382,45 @@ function MixBlendImagePreview(props) {
     captureRequestId = 0,
     exportWidth = 0,
     exportHeight = 0,
+    previewWidth = 0,
+    previewHeight = 0,
     onExtractImage,
   } = props;
 
   const visibleLayers = useMemo(
     () => layers.filter((layer) => layer?.uri && !layer.hidden),
     [layers],
+  );
+
+  const previewScale = useMemo(
+    () => computePreviewRenderScale({ width: previewWidth, height: previewHeight }),
+    [previewWidth, previewHeight],
+  );
+
+  // Render the live preview into a shrunken layout box (smaller texture decode), then visually
+  // scale it back up to fill the preview area. Export paths are never wrapped, so saves stay full-res.
+  const renderScaledPreview = useCallback(
+    (node) => {
+      if (previewScale >= 0.999 || !previewWidth || !previewHeight) {
+        return node;
+      }
+
+      return (
+        <View
+          style={[styles.previewScaleOuter, { width: previewWidth, height: previewHeight }]}
+          collapsable={false}>
+          <View
+            style={{
+              width: previewWidth * previewScale,
+              height: previewHeight * previewScale,
+              transform: [{ scale: 1 / previewScale }],
+            }}>
+            {node}
+          </View>
+        </View>
+      );
+    },
+    [previewScale, previewWidth, previewHeight],
   );
 
   const extractProps = useMemo(
@@ -413,7 +447,7 @@ function MixBlendImagePreview(props) {
   );
 
   const filteredPreview = useMemo(() => {
-    if (!visibleLayers.length || (opacityAdjusting && !extractImageEnabled)) {
+    if (!visibleLayers.length) {
       return null;
     }
 
@@ -435,16 +469,10 @@ function MixBlendImagePreview(props) {
     blendMode.mode,
     extractImageEnabled,
     extractProps,
-    opacityAdjusting,
   ]);
 
   if (!visibleLayers.length) {
     return <View />;
-  }
-
-  // While dragging opacity, use instant normal compositing; filter reapplies on release.
-  if (opacityAdjusting && !extractImageEnabled && blendMode.mode !== BLEND_MODE_TYPES.BLEND_NORMAL) {
-    return renderNormalStack(visibleLayers);
   }
 
   if (blendMode.mode === BLEND_MODE_TYPES.BLEND_NORMAL) {
@@ -459,15 +487,19 @@ function MixBlendImagePreview(props) {
         />
       );
     }
-    return renderNormalStack(visibleLayers);
+    return renderScaledPreview(renderNormalStack(visibleLayers));
   }
 
   if (blendMode.mode === BLEND_MODE_TYPES.BLEND_INVERT) {
     if (extractImageEnabled) {
       return filteredPreview;
     }
-    return (
-      <SmoothFilterBlendPreview revision={filterPreviewRevision} preview={filteredPreview} />
+    return renderScaledPreview(
+      <SmoothFilterBlendPreview
+        revision={filterPreviewRevision}
+        preview={filteredPreview}
+        suppressLabel={opacityAdjusting}
+      />,
     );
   }
 
@@ -483,14 +515,20 @@ function MixBlendImagePreview(props) {
         />
       );
     }
-    return renderNormalStack(visibleLayers);
+    return renderScaledPreview(renderNormalStack(visibleLayers));
   }
 
   if (extractImageEnabled) {
     return filteredPreview;
   }
 
-  return <SmoothFilterBlendPreview revision={filterPreviewRevision} preview={filteredPreview} />;
+  return renderScaledPreview(
+    <SmoothFilterBlendPreview
+      revision={filterPreviewRevision}
+      preview={filteredPreview}
+      suppressLabel={opacityAdjusting}
+    />,
+  );
 }
 
 export default MixBlendImagePreview;

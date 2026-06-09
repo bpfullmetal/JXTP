@@ -13,6 +13,7 @@
     "android": "react-native run-android",
     "ios": "react-native run-ios --simulator \"iPhone 16 Pro\"",
     "pod-install": "cd ios && pod install",
+    "postinstall": "bash scripts/patch-react-native-gradle.sh",
     "sync-splash": "bash scripts/sync-splash-ios.sh",
     "start": "react-native start --host 0.0.0.0",
     "dev:ip": "bash scripts/show-metro-host.sh",

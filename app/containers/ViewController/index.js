@@ -1557,7 +1557,9 @@ export function ViewController(props) {
           return;
         }
 
-        const uri = res.uri;
+        // react-native-image-picker v3+ returns picked files under `assets`.
+        const asset = Array.isArray(res.assets) ? res.assets[0] : null;
+        const uri = asset?.uri;
         if (!uri) {
           return;
         }

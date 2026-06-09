@@ -9,12 +9,16 @@ import React, {
   useCallback,
   useEffect,
   useImperativeHandle,
-  useMemo,
   useRef,
   useState,
 } from 'react';
-import { Image, Platform, Pressable, View } from 'react-native';
-import { RNCamera } from 'react-native-camera';
+import { Image, Pressable, View } from 'react-native';
+import {
+  Camera,
+  useCameraPermission,
+  usePhotoOutput,
+  usePreviewOutput,
+} from 'react-native-vision-camera';
 import { useDispatch, useSelector } from 'react-redux';
 
 import { useCanvasLayout } from './CanvasLayoutContext';
@@ -55,7 +59,6 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
     hasLayerUnderNewCapture = false,
   } = props;
   const [takingPicture, setTakingPicture] = useState(false);
-  const [focusPoint, setFocusPoint] = useState(null);
   const [focusIndicator, setFocusIndicator] = useState(null);
 
   const cameraRef = useRef(null);
@@ -66,11 +69,24 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
   const originImage = useSelector((state) => state.controller.originImage);
   const { width: canvasWidth, height: canvasHeight } = useCanvasLayout();
 
+  const { hasPermission, requestPermission } = useCameraPermission();
+  const previewOutput = usePreviewOutput();
+  const photoOutput = usePhotoOutput({
+    quality: CAMERA_CAPTURE_QUALITY,
+    qualityPrioritization: 'quality',
+  });
+
   const previewFrameStyle = {
     width: canvasWidth,
     height: canvasHeight,
     alignSelf: 'center',
   };
+
+  useEffect(() => {
+    if (!hasPermission) {
+      requestPermission().catch(() => {});
+    }
+  }, [hasPermission, requestPermission]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -82,18 +98,6 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
     };
   }, []);
 
-  const autoFocusPointOfInterest = useMemo(() => {
-    if (!focusPoint) {
-      return undefined;
-    }
-
-    if (Platform.OS === 'ios') {
-      return { ...focusPoint, autoExposure: true };
-    }
-
-    return focusPoint;
-  }, [focusPoint]);
-
   const handlePreviewPress = useCallback(
     (event) => {
       if (isCapturingRef.current || takingPicture || !cameraRef.current) {
@@ -101,10 +105,10 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
       }
 
       const { locationX, locationY } = event.nativeEvent;
-      const x = Math.min(1, Math.max(0, locationX / canvasWidth));
-      const y = Math.min(1, Math.max(0, locationY / canvasHeight));
 
-      setFocusPoint({ x, y });
+      // vision-camera focuses to a point in the Camera view's coordinate system.
+      cameraRef.current.focusTo({ x: locationX, y: locationY }).catch(() => {});
+
       setFocusIndicator({ x: locationX, y: locationY });
 
       if (focusIndicatorTimerRef.current) {
@@ -117,7 +121,7 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
         }
       }, FOCUS_INDICATOR_VISIBLE_MS);
     },
-    [canvasHeight, canvasWidth, takingPicture],
+    [takingPicture],
   );
 
   const setCapturing = useCallback(
@@ -129,7 +133,7 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
   );
 
   const takePicture = useCallback(async () => {
-    if (!cameraRef.current || isCapturingRef.current) {
+    if (isCapturingRef.current) {
       return;
     }
 
@@ -141,11 +145,8 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
       : getNewImageTransparency(hasLayerUnderNewCapture);
 
     try {
-      const data = await cameraRef.current.takePictureAsync({
-        quality: CAMERA_CAPTURE_QUALITY,
-        base64: false,
-        fixOrientation: true,
-      });
+      const file = await photoOutput.capturePhotoToFile({ flashMode: flashType }, {});
+      const uri = `file://${file.filePath}`;
 
       if (!isMountedRef.current) {
         return;
@@ -154,7 +155,7 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
       dispatch(
         updateControlImage({
           image: {
-            uri: data.uri,
+            uri,
             transparency: getNewImageTransparency(hasLayerUnderNewCapture),
             rotate: 0,
           },
@@ -173,31 +174,38 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
 
       isCapturingRef.current = false;
       setCapturing(false);
-      onSucceed?.(data);
+      onSucceed?.({ uri });
     } catch (error) {
       if (isMountedRef.current) {
         isCapturingRef.current = false;
         setCapturing(false);
       }
     }
-  }, [dispatch, hasLayerUnderNewCapture, onSucceed, originImage, setCapturing, useMergedOverlayOpacity]);
+  }, [
+    dispatch,
+    flashType,
+    hasLayerUnderNewCapture,
+    onSucceed,
+    originImage,
+    photoOutput,
+    setCapturing,
+    useMergedOverlayOpacity,
+  ]);
 
   useImperativeHandle(ref, () => ({ capture: takePicture }), [takePicture]);
 
   return (
     <View>
       <View style={[styles.cameraPreviewContainer, previewFrameStyle]}>
-        <RNCamera
-          ref={cameraRef}
-          captureAudio={false}
-          fixOrientation
-          forceUpOrientation
-          autoFocus={RNCamera.Constants.AutoFocus.on}
-          autoFocusPointOfInterest={autoFocusPointOfInterest}
-          style={styles.cameraPreview}
-          type={RNCamera.Constants.Type[cameraType]}
-          flashMode={RNCamera.Constants.FlashMode[flashType]}
-        />
+        {hasPermission && (
+          <Camera
+            ref={cameraRef}
+            device={cameraType}
+            isActive
+            outputs={[previewOutput, photoOutput]}
+            style={styles.cameraPreview}
+          />
+        )}
 
         {!takingPicture && (
           <Pressable

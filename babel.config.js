@@ -1,5 +1,5 @@
 module.exports = {
-  presets: ['module:metro-react-native-babel-preset'],
+  presets: ['module:@react-native/babel-preset'],
   plugins: [
     [
       'module-resolver',
@@ -16,5 +16,7 @@ module.exports = {
         },
       },
     ],
+    // react-native-worklets plugin powers Reanimated 4; it MUST be listed last.
+    'react-native-worklets/plugin',
   ],
 };

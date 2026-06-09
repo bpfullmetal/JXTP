@@ -1,4 +1,4 @@
-package com.fullmetalworkshop.juxt_a_pose;
+package com.fullmetalworkshop.jxtp;
 
 import com.facebook.react.ReactActivity;
 

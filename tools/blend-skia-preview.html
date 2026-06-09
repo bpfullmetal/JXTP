@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>JXTP Blend Mode Preview (Skia/W3C parity)</title>
+<style>
+  :root {
+    --bg: #0e0f12;
+    --panel: #17191e;
+    --line: #2a2d34;
+    --text: #e6e8ec;
+    --muted: #9aa0aa;
+    --accent: #5b9dff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  header {
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--line);
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .layout { display: flex; gap: 24px; padding: 24px; flex-wrap: wrap; }
+  .controls {
+    width: 300px; flex-shrink: 0;
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 16px;
+    align-self: flex-start;
+  }
+  .controls label { display: block; font-size: 12px; color: var(--muted); margin: 14px 0 6px; }
+  .controls input[type="file"] { width: 100%; font-size: 12px; color: var(--text); }
+  .controls select, .controls input[type="range"] { width: 100%; }
+  select {
+    background: #0e0f12; color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px;
+  }
+  .val { float: right; color: var(--text); font-variant-numeric: tabular-nums; }
+  .stage {
+    flex: 1; min-width: 320px;
+    display: flex; flex-direction: column; gap: 20px;
+  }
+  .preview {
+    position: relative; width: 100%; max-width: 520px; aspect-ratio: 1 / 1;
+    background:
+      conic-gradient(#3a3d44 25%, #2a2d34 0 50%, #3a3d44 0 75%, #2a2d34 0) top left / 24px 24px;
+    border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+  }
+  .preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px;
+  }
+  .cell { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .cell .thumb {
+    position: relative; width: 100%; aspect-ratio: 1 / 1;
+    background:
+      conic-gradient(#3a3d44 25%, #2a2d34 0 50%, #3a3d44 0 75%, #2a2d34 0) top left / 16px 16px;
+  }
+  .cell .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .cell .cap { padding: 6px 8px; font-size: 11px; }
+  .cell .cap b { display: block; }
+  .cell .cap span { color: var(--muted); font-size: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 8px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; }
+  code { background: #0e0f12; padding: 1px 5px; border-radius: 4px; color: var(--accent); }
+  .note { color: var(--muted); font-size: 12px; max-width: 640px; }
+  h2 { font-size: 14px; margin: 8px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>JXTP Blend Mode Preview — Skia / W3C parity check</h1>
+  <div class="sub">
+    CSS blend modes follow the same W3C compositing spec react-native-skia implements,
+    so this is a faithful preview of post-migration output. Load your own two layers to compare against the app.
+  </div>
+</header>
+
+<div class="layout">
+  <div class="controls">
+    <h2>Layers</h2>
+    <label>Base layer (bottom)</label>
+    <input id="baseFile" type="file" accept="image/*" />
+    <label>Top layer</label>
+    <input id="topFile" type="file" accept="image/*" />
+
+    <h2 style="margin-top:18px">Single preview</h2>
+    <label>Blend mode</label>
+    <select id="modeSel"></select>
+    <label>Top opacity <span class="val" id="opVal">50%</span></label>
+    <input id="opacity" type="range" min="0" max="100" value="50" />
+
+    <p class="note" style="margin-top:16px">
+      Tip: take a screenshot of the same two photos at the same blend mode in the current app,
+      and compare side by side.
+    </p>
+  </div>
+
+  <div class="stage">
+    <div>
+      <h2 id="singleTitle">Multiply</h2>
+      <div class="preview">
+        <img id="baseImg" alt="base" />
+        <img id="topImg" alt="top" />
+      </div>
+    </div>
+
+    <div>
+      <h2>All modes</h2>
+      <div class="grid" id="grid"></div>
+    </div>
+
+    <div>
+      <h2>image-filter-kit → Skia BlendMode mapping</h2>
+      <table id="mapTable">
+        <thead><tr><th>App label</th><th>App id</th><th>Skia BlendMode</th><th>CSS mix-blend-mode</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="note" style="margin-top:10px">
+        "Invert" is not a single blend mode: the top layer is inverted, then added (Plus) onto the base —
+        in Skia: invert color filter + <code>BlendMode.Plus</code>.
+      </p>
+    </div>
+  </div>
+</div>
+
+<script>
+// App mode id -> { label, skia, css, invertTop }
+const MODES = [
+  { id: 'normal',     label: 'Normal',     skia: 'SrcOver',    css: 'normal' },
+  { id: 'multiply',   label: 'Multiply',   skia: 'Multiply',   css: 'multiply' },
+  { id: 'color-burn', label: 'Color Burn', skia: 'ColorBurn',  css: 'color-burn' },
+  { id: 'darken',     label: 'Darken',     skia: 'Darken',     css: 'darken' },
+  { id: 'lighten',    label: 'Lighten',    skia: 'Lighten',    css: 'lighten' },
+  { id: 'invert',     label: 'Invert',     skia: 'Plus (inverted top)', css: 'plus-lighter', invertTop: true },
+  { id: 'exclusion',  label: 'Exclusion',  skia: 'Exclusion',  css: 'exclusion' },
+  { id: 'overlay',    label: 'Overlay',    skia: 'Overlay',    css: 'overlay' },
+  { id: 'screen',     label: 'Screen',     skia: 'Screen',     css: 'screen' },
+  { id: 'sharp',      label: 'Luminosity', skia: 'Luminosity', css: 'luminosity' },
+  { id: 'steep',      label: 'Saturation', skia: 'Saturation', css: 'saturation' },
+  { id: 'ember',      label: 'Hard Light', skia: 'Hardlight',  css: 'hard-light' },
+  { id: 'gleam',      label: 'Plus',       skia: 'Plus',       css: 'plus-lighter' },
+  { id: 'down',       label: 'Difference', skia: 'Difference', css: 'difference' },
+  { id: 'hue',        label: 'Hue',        skia: 'Hue',        css: 'hue' },
+  { id: 'color',      label: 'Color',      skia: 'Color',      css: 'color' },
+];
+
+// Default sample layers (so the page isn't empty before you load your own).
+const SAMPLE_BASE =
+  "data:image/svg+xml;utf8," + encodeURIComponent(
+  "<svg xmlns='http://www.w3.org/2000/svg' width='400' height='400'>" +
+  "<rect width='400' height='400' fill='#1b3a6b'/>" +
+  "<circle cx='130' cy='150' r='120' fill='#e8554e'/>" +
+  "<circle cx='280' cy='250' r='110' fill='#f2c14e'/>" +
+  "<rect x='40' y='280' width='320' height='80' fill='#3fa34d'/></svg>");
+const SAMPLE_TOP =
+  "data:image/svg+xml;utf8," + encodeURIComponent(
+  "<svg xmlns='http://www.w3.org/2000/svg' width='400' height='400'>" +
+  "<rect width='400' height='400' fill='#202020'/>" +
+  "<polygon points='200,40 360,360 40,360' fill='#cfcfcf'/>" +
+  "<circle cx='200' cy='220' r='90' fill='#6a6a6a'/>" +
+  "<rect x='150' y='0' width='100' height='400' fill='#ffffff' opacity='0.35'/></svg>");
+
+let baseSrc = SAMPLE_BASE;
+let topSrc = SAMPLE_TOP;
+
+const modeSel = document.getElementById('modeSel');
+const opacity = document.getElementById('opacity');
+const opVal = document.getElementById('opVal');
+const baseImg = document.getElementById('baseImg');
+const topImg = document.getElementById('topImg');
+const singleTitle = document.getElementById('singleTitle');
+const grid = document.getElementById('grid');
+
+MODES.forEach((m, i) => {
+  const o = document.createElement('option');
+  o.value = i; o.textContent = m.label;
+  modeSel.appendChild(o);
+});
+modeSel.value = 1; // Multiply
+
+function applySingle() {
+  const m = MODES[+modeSel.value];
+  baseImg.src = baseSrc;
+  topImg.src = topSrc;
+  topImg.style.mixBlendMode = m.css;
+  topImg.style.opacity = (+opacity.value / 100).toString();
+  topImg.style.filter = m.invertTop ? 'invert(1)' : 'none';
+  singleTitle.textContent = m.label + '  ·  Skia: ' + m.skia;
+  opVal.textContent = opacity.value + '%';
+}
+
+function buildGrid() {
+  grid.innerHTML = '';
+  MODES.forEach((m) => {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    const thumb = document.createElement('div');
+    thumb.className = 'thumb';
+    const b = document.createElement('img'); b.src = baseSrc;
+    const t = document.createElement('img'); t.src = topSrc;
+    t.style.mixBlendMode = m.css;
+    t.style.opacity = (+opacity.value / 100).toString();
+    t.style.filter = m.invertTop ? 'invert(1)' : 'none';
+    thumb.appendChild(b); thumb.appendChild(t);
+    const cap = document.createElement('div');
+    cap.className = 'cap';
+    cap.innerHTML = '<b>' + m.label + '</b><span>Skia: ' + m.skia + '</span>';
+    cell.appendChild(thumb); cell.appendChild(cap);
+    grid.appendChild(cell);
+  });
+}
+
+function buildTable() {
+  const tb = document.querySelector('#mapTable tbody');
+  tb.innerHTML = '';
+  MODES.forEach((m) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td>' + m.label + '</td><td><code>' + m.id + '</code></td>' +
+      '<td><code>' + m.skia + '</code></td><td><code>' + m.css + '</code></td>';
+    tb.appendChild(tr);
+  });
+}
+
+function readFile(input, cb) {
+  input.addEventListener('change', () => {
+    const f = input.files && input.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => { cb(r.result); applySingle(); buildGrid(); };
+    r.readAsDataURL(f);
+  });
+}
+
+readFile(document.getElementById('baseFile'), (d) => { baseSrc = d; });
+readFile(document.getElementById('topFile'), (d) => { topSrc = d; });
+modeSel.addEventListener('change', applySingle);
+opacity.addEventListener('input', () => { applySingle(); buildGrid(); });
+
+applySingle();
+buildGrid();
+buildTable();
+</script>
+</body>
+</html>

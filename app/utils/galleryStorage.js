@@ -1,4 +1,4 @@
-import RNFS from 'react-native-fs';
+import * as RNFS from '@dr.pogodin/react-native-fs';
 
 /** In-app gallery folder (not the iOS Photos "JXTP" album). */
 export const GALLERY_DIR = `${RNFS.DocumentDirectoryPath}/jxtp/`;

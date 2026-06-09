@@ -7,7 +7,7 @@
 import React, { useCallback, useState } from 'react';
 import { Alert, Image, SafeAreaView, TouchableOpacity, View } from 'react-native';
 import { connect, useDispatch } from 'react-redux';
-import RNFS from 'react-native-fs';
+import * as RNFS from '@dr.pogodin/react-native-fs';
 
 import { HeaderSafeArea } from '../ViewController';
 import DeleteLayerConfirmModal from '../ViewController/DeleteLayerConfirmModal';

@@ -1,78 +1,82 @@
 /**
- * Composites all image layers with a single global blend mode (bottom → top).
- * Base layer is the blend backdrop only; upper layers are composited first.
- * Layer opacity uses RGBA (filter-kit ignores Image style opacity in blends).
+ * Composites all image layers with a single global blend mode (bottom → top) using Skia.
+ * The base (index 0) layer is the blend backdrop; each upper layer is composited onto the
+ * accumulated canvas with the selected blend mode. Layer opacity is applied as alpha only
+ * (Skia's `opacity`/`setAlphaf`), so semi-transparent pixels do not lighten the composite.
+ *
+ * Live preview renders declaratively in a <Canvas>; saving renders the same stack to an
+ * offscreen Skia surface at full export resolution and writes a JPEG to disk.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, InteractionManager, StyleSheet, Text, View } from 'react-native';
-import ViewShot from 'react-native-view-shot';
+import React, { useEffect, useMemo } from 'react';
+import { View } from 'react-native';
 import {
-  ColorBlend,
-  ColorBurnBlend,
-  DarkenBlend,
-  DifferenceBlend,
-  ExclusionBlend,
-  HardLightBlend,
-  HueBlend,
-  Invert,
-  LightenBlend,
-  LuminosityBlend,
-  MultiplyBlend,
-  OverlayBlend,
-  PlusBlend,
-  RGBA,
-  SaturationBlend,
-  ScreenBlend,
-} from 'react-native-image-filter-kit';
+  BlendMode,
+  Canvas,
+  ColorMatrix,
+  Group,
+  Image as SkiaImage,
+  ImageFormat,
+  Skia,
+  useImage,
+} from '@shopify/react-native-skia';
+import * as RNFS from '@dr.pogodin/react-native-fs';
 
 import { BLEND_MODE_TYPES } from './BlendModesList';
 import { EXPORT_JPEG_QUALITY } from './constants';
-import { computePreviewRenderScale } from './previewLayout';
 import { styles } from './styles';
 
-const BLEND_COMPONENTS = {
-  [BLEND_MODE_TYPES.BLEND_MULTIPLY]: MultiplyBlend,
-  [BLEND_MODE_TYPES.BLEND_COLOR_BURN]: ColorBurnBlend,
-  [BLEND_MODE_TYPES.BLEND_DARKEN]: DarkenBlend,
-  [BLEND_MODE_TYPES.BLEND_LIGHTEN]: LightenBlend,
-  [BLEND_MODE_TYPES.BLEND_EXCLUSION]: ExclusionBlend,
-  [BLEND_MODE_TYPES.BLEND_OVERLAY]: OverlayBlend,
-  [BLEND_MODE_TYPES.BLEND_SCREEN]: ScreenBlend,
-  [BLEND_MODE_TYPES.BLEND_SHARP]: LuminosityBlend,
-  [BLEND_MODE_TYPES.BLEND_STEEP]: SaturationBlend,
-  [BLEND_MODE_TYPES.BLEND_EMBER]: HardLightBlend,
-  [BLEND_MODE_TYPES.BLEND_GLEAM]: PlusBlend,
-  [BLEND_MODE_TYPES.BLEND_DOWN]: DifferenceBlend,
-  [BLEND_MODE_TYPES.BLEND_HUE]: HueBlend,
-  [BLEND_MODE_TYPES.BLEND_COLOR]: ColorBlend,
+const DEG_TO_RAD = Math.PI / 180;
+
+/** Inverts RGB, preserves alpha. 5x4 row-major color matrix. */
+const INVERT_MATRIX = [
+  -1, 0, 0, 0, 1,
+  0, -1, 0, 0, 1,
+  0, 0, -1, 0, 1,
+  0, 0, 0, 1, 0,
+];
+
+/** Mode → Skia blend-mode string (declarative <Image blendMode>). */
+const SKIA_BLEND_STR = {
+  [BLEND_MODE_TYPES.BLEND_MULTIPLY]: 'multiply',
+  [BLEND_MODE_TYPES.BLEND_COLOR_BURN]: 'colorBurn',
+  [BLEND_MODE_TYPES.BLEND_DARKEN]: 'darken',
+  [BLEND_MODE_TYPES.BLEND_LIGHTEN]: 'lighten',
+  [BLEND_MODE_TYPES.BLEND_EXCLUSION]: 'exclusion',
+  [BLEND_MODE_TYPES.BLEND_OVERLAY]: 'overlay',
+  [BLEND_MODE_TYPES.BLEND_SCREEN]: 'screen',
+  [BLEND_MODE_TYPES.BLEND_SHARP]: 'luminosity',
+  [BLEND_MODE_TYPES.BLEND_STEEP]: 'saturation',
+  [BLEND_MODE_TYPES.BLEND_EMBER]: 'hardLight',
+  [BLEND_MODE_TYPES.BLEND_GLEAM]: 'plus',
+  [BLEND_MODE_TYPES.BLEND_DOWN]: 'difference',
+  [BLEND_MODE_TYPES.BLEND_HUE]: 'hue',
+  [BLEND_MODE_TYPES.BLEND_COLOR]: 'color',
 };
 
-const BLEND_PROPS_BASE = {
-  resizeCanvasTo: 'dstImage',
+/** Mode → Skia BlendMode enum (imperative export paint). */
+const SKIA_BLEND_ENUM = {
+  [BLEND_MODE_TYPES.BLEND_MULTIPLY]: BlendMode.Multiply,
+  [BLEND_MODE_TYPES.BLEND_COLOR_BURN]: BlendMode.ColorBurn,
+  [BLEND_MODE_TYPES.BLEND_DARKEN]: BlendMode.Darken,
+  [BLEND_MODE_TYPES.BLEND_LIGHTEN]: BlendMode.Lighten,
+  [BLEND_MODE_TYPES.BLEND_EXCLUSION]: BlendMode.Exclusion,
+  [BLEND_MODE_TYPES.BLEND_OVERLAY]: BlendMode.Overlay,
+  [BLEND_MODE_TYPES.BLEND_SCREEN]: BlendMode.Screen,
+  [BLEND_MODE_TYPES.BLEND_SHARP]: BlendMode.Luminosity,
+  [BLEND_MODE_TYPES.BLEND_STEEP]: BlendMode.Saturation,
+  [BLEND_MODE_TYPES.BLEND_EMBER]: BlendMode.HardLight,
+  [BLEND_MODE_TYPES.BLEND_GLEAM]: BlendMode.Plus,
+  [BLEND_MODE_TYPES.BLEND_DOWN]: BlendMode.Difference,
+  [BLEND_MODE_TYPES.BLEND_HUE]: BlendMode.Hue,
+  [BLEND_MODE_TYPES.BLEND_COLOR]: BlendMode.Color,
 };
-
-/** Live preview: bust intermediate caches only (disableCache causes white flashes while dragging). */
-const BLEND_PROPS_PREVIEW = {
-  ...BLEND_PROPS_BASE,
-  disableIntermediateCaches: true,
-};
-
-/** Export/save: full cache bust so the extracted JPEG matches the final stack. */
-const BLEND_PROPS_EXPORT = {
-  ...BLEND_PROPS_PREVIEW,
-  disableCache: true,
-};
-
-export function buildBlendProps(extractImageEnabled) {
-  return extractImageEnabled ? BLEND_PROPS_EXPORT : BLEND_PROPS_PREVIEW;
-}
 
 export function layersOpacitySignature(layers) {
   return layersOpacitySignatureUpTo(layers, layers.length - 1);
 }
 
-/** Opacity signature through layer `throughIndex` — used so only affected blend steps remount. */
+/** Opacity signature through layer `throughIndex` — stable key for memoization. */
 export function layersOpacitySignatureUpTo(layers, throughIndex) {
   return layers
     .slice(0, throughIndex + 1)
@@ -84,7 +88,7 @@ function layerOpacityKey(layer) {
   return layerOpacity(layer).toFixed(3);
 }
 
-function layerOpacity(layer) {
+export function layerOpacity(layer) {
   const value = layer?.transparency;
   if (value == null || typeof value !== 'number' || Number.isNaN(value)) {
     return 1;
@@ -92,292 +96,173 @@ function layerOpacity(layer) {
   return Math.min(1, Math.max(0, value));
 }
 
-function layerTransform(layer) {
-  return {
-    scale: 'COVER',
-    rotate: `${layer.rotate || 0}deg`,
-  };
-}
-
-function renderLayerImage(layer, position = 'relative') {
-  if (!layer?.uri) {
-    return <View />;
+/** Base layer (index 0) is the backdrop (srcOver). Upper layers use the selected mode. */
+function blendModeStrFor(mode, index) {
+  if (index === 0 || mode === BLEND_MODE_TYPES.BLEND_NORMAL) {
+    return undefined; // srcOver
   }
-
-  const opacity = layerOpacity(layer);
-  const image = (
-    <Image
-      source={{ isStatic: true, uri: layer.uri }}
-      resizeMode="cover"
-      style={{
-        ...styles.imageBlendLayerImage,
-        position,
-        transform: [{ rotate: `${layer.rotate || 0}deg` }],
-      }}
-    />
-  );
-
-  if (opacity >= 0.999) {
-    return image;
+  if (mode === BLEND_MODE_TYPES.BLEND_INVERT) {
+    return 'plus';
   }
-
-  // Alpha only — keep RGB at 1 so semi-transparent pixels do not lighten the composite.
-  return (
-    <RGBA
-      key={`rgba-${layer.uri}-${layerOpacityKey(layer)}`}
-      image={image}
-      red={1}
-      green={1}
-      blue={1}
-      alpha={opacity}
-    />
-  );
+  return SKIA_BLEND_STR[mode];
 }
 
-function renderNormalStack(layers) {
-  return (
-    <View style={styles.imageBlendPreviewCotainer}>
-      {layers.map((layer, index) => {
-        const position = index === 0 ? 'relative' : 'absolute';
-        const opacity = layerOpacity(layer);
-
-        return (
-          <Image
-            key={`${layer.uri}-${index}`}
-            source={{ isStatic: true, uri: layer.uri }}
-            resizeMode="cover"
-            style={{
-              ...styles.imageBlendLayerImage,
-              position,
-              opacity,
-              transform: [{ rotate: `${layer.rotate || 0}deg` }],
-            }}
-          />
-        );
-      })}
-    </View>
-  );
-}
-
-/** Normal mode uses plain Images (not filter-kit); capture via ViewShot when saving. */
-function NormalBlendCapture({ layers, onExtractImage, captureRequestId, exportWidth, exportHeight }) {
-  const viewShotRef = useRef(null);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const capture = () => {
-      const shot = viewShotRef.current;
-      if (!shot?.capture) {
-        return;
-      }
-
-      const captureOptions = {
-        format: 'jpg',
-        quality: EXPORT_JPEG_QUALITY,
-      };
-
-      if (exportWidth > 0 && exportHeight > 0) {
-        captureOptions.width = exportWidth;
-        captureOptions.height = exportHeight;
-      }
-
-      shot
-        .capture(captureOptions)
-        .then((uri) => {
-          if (!cancelled && uri && onExtractImage) {
-            onExtractImage(uri);
-          }
-        })
-        .catch((err) => {
-          console.log('Normal blend capture failed:', err);
-        });
-    };
-
-    const task = InteractionManager.runAfterInteractions(() => {
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          if (!cancelled) {
-            capture();
-          }
-        });
-      });
-    });
-
-    return () => {
-      cancelled = true;
-      task.cancel();
-    };
-  }, [layers, onExtractImage, captureRequestId, exportWidth, exportHeight]);
-
-  return (
-    <ViewShot
-      ref={viewShotRef}
-      options={{ format: 'jpg', quality: EXPORT_JPEG_QUALITY }}
-      style={styles.imageBlendPreviewCotainer}
-      collapsable={false}>
-      {renderNormalStack(layers)}
-    </ViewShot>
-  );
-}
-
-function renderInvertedLayerImage(layer) {
-  return <Invert image={renderLayerImage(layer)} />;
+function blendModeEnumFor(mode, index) {
+  if (index === 0 || mode === BLEND_MODE_TYPES.BLEND_NORMAL) {
+    return null; // srcOver default
+  }
+  if (mode === BLEND_MODE_TYPES.BLEND_INVERT) {
+    return BlendMode.Plus;
+  }
+  return SKIA_BLEND_ENUM[mode] ?? null;
 }
 
 /**
- * Invert mode: single layer = full invert; with 2+ layers the base stays normal and
- * each upper layer is inverted then composited via PlusBlend (opacity via RGBA).
+ * Invert mode inverts the single layer (1-layer stack) or every upper layer (multi-layer
+ * stack, base stays normal) — matching the previous filter-kit Invert behavior.
  */
-function buildInvertBlend(layers, blendProps, extractProps = {}) {
-  if (layers.length === 1) {
-    return <Invert image={renderLayerImage(layers[0])} {...extractProps} />;
+function isInverted(mode, index, layerCount) {
+  if (mode !== BLEND_MODE_TYPES.BLEND_INVERT) {
+    return false;
   }
-
-  let composite = renderLayerImage(layers[0]);
-
-  for (let i = 1; i < layers.length; i++) {
-    const layer = layers[i];
-    const isFirstStep = i === 1;
-    const isLastStep = i === layers.length - 1;
-
-    composite = (
-      <PlusBlend
-        key={`invert-blend-${layer.id || layer.uri}-${i}-${layersOpacitySignatureUpTo(layers, i)}`}
-        dstImage={composite}
-        {...(isFirstStep ? { dstTransform: layerTransform(layers[0]) } : {})}
-        srcImage={renderInvertedLayerImage(layer)}
-        srcTransform={layerTransform(layer)}
-        {...blendProps}
-        {...(isLastStep ? extractProps : {})}
-      />
-    );
-  }
-
-  return composite;
+  return layerCount === 1 || index > 0;
 }
 
-/**
- * Composite layers bottom → top, one blend step at a time.
- * Uses resizeCanvasTo so component modes (color, steep, hue, luminosity) keep
- * the full stack instead of only the top src layer.
- */
-function buildSequentialBlend(layers, BlendComponent, blendProps, extractProps = {}) {
-  if (layers.length === 1) {
-    const single = renderLayerImage(layers[0]);
-    if (extractProps.extractImageEnabled) {
-      return React.cloneElement(single, extractProps);
-    }
-    return single;
-  }
+function LayerImage({ layer, index, mode, layerCount, width, height }) {
+  const image = useImage(layer.uri);
 
-  let composite = renderLayerImage(layers[0]);
-
-  for (let i = 1; i < layers.length; i++) {
-    const layer = layers[i];
-    const isFirstStep = i === 1;
-    const isLastStep = i === layers.length - 1;
-
-    composite = (
-      <BlendComponent
-        key={`blend-step-${layer.id || layer.uri}-${i}-${layersOpacitySignatureUpTo(layers, i)}`}
-        dstImage={composite}
-        {...(isFirstStep ? { dstTransform: layerTransform(layers[0]) } : {})}
-        srcImage={renderLayerImage(layer)}
-        srcTransform={layerTransform(layer)}
-        {...blendProps}
-        {...(isLastStep ? extractProps : {})}
-      />
-    );
-  }
-
-  return composite;
-}
-
-function BlendProcessingLabel({ visible, opaque = false }) {
-  if (!visible) {
+  if (!image) {
     return null;
   }
 
+  const opacity = layerOpacity(layer);
+  const rotate = (layer.rotate || 0) * DEG_TO_RAD;
+  const blendMode = blendModeStrFor(mode, index);
+  const inverted = isInverted(mode, index, layerCount);
+
+  const imageNode = (
+    <SkiaImage
+      image={image}
+      x={0}
+      y={0}
+      width={width}
+      height={height}
+      fit="cover"
+      opacity={opacity}
+      blendMode={blendMode}>
+      {inverted ? <ColorMatrix matrix={INVERT_MATRIX} /> : null}
+    </SkiaImage>
+  );
+
+  if (!rotate) {
+    return imageNode;
+  }
+
   return (
-    <View
-      style={[styles.blendProcessingLabel, opaque && styles.blendProcessingLabelOpaque]}
-      pointerEvents="none">
-      <Text style={styles.blendProcessingText}>Processing...</Text>
+    <Group transform={[{ rotate }]} origin={{ x: width / 2, y: height / 2 }}>
+      {imageNode}
+    </Group>
+  );
+}
+
+function SkiaBlendCanvas({ layers, mode, width, height }) {
+  return (
+    <View style={[styles.imageBlendPreviewCotainer, { width, height }]}>
+      <Canvas style={{ width, height }}>
+        {layers.map((layer, index) => (
+          <LayerImage
+            key={`${layer.id || layer.uri}-${index}`}
+            layer={layer}
+            index={index}
+            mode={mode}
+            layerCount={layers.length}
+            width={width}
+            height={height}
+          />
+        ))}
+      </Canvas>
     </View>
   );
 }
 
 /**
- * Keeps the last finished filter preview on screen while the next one renders underneath.
- * Swaps only after onFilteringFinish — no white overlay or loading animation on top.
+ * Renders the layer stack to an offscreen Skia surface at full export resolution and
+ * writes a JPEG to the cache dir. Returns a file:// URI (or null on failure).
  */
-function SmoothFilterBlendPreview({ revision, preview, suppressLabel = false }) {
-  const readyNodeRef = useRef(null);
-  const [readyRevision, setReadyRevision] = useState(null);
+export async function exportBlendToFile({ layers, mode, width, height, quality }) {
+  const w = Math.round(width);
+  const h = Math.round(height);
+  if (!w || !h || !layers.length) {
+    return null;
+  }
 
-  const commitPreview = useCallback(
-    (node) => {
-      readyNodeRef.current = node;
-      setReadyRevision(revision);
-    },
-    [revision],
-  );
+  const surface = Skia.Surface.MakeOffscreen(w, h);
+  if (!surface) {
+    return null;
+  }
 
-  const handleFilteringFinish = useCallback(() => {
-    commitPreview(preview);
-  }, [commitPreview, preview]);
+  const canvas = surface.getCanvas();
 
-  const handleFilteringError = useCallback(() => {
-    commitPreview(preview);
-  }, [commitPreview, preview]);
-
-  const previewWithCallbacks = useMemo(() => {
-    if (!preview) {
-      return null;
+  for (let index = 0; index < layers.length; index++) {
+    const layer = layers[index];
+    if (!layer?.uri) {
+      continue;
     }
 
-    return React.cloneElement(preview, {
-      onFilteringFinish: handleFilteringFinish,
-      onFilteringError: handleFilteringError,
-    });
-  }, [preview, handleFilteringFinish, handleFilteringError]);
+    // eslint-disable-next-line no-await-in-loop
+    const data = await Skia.Data.fromURI(layer.uri);
+    const image = Skia.Image.MakeImageFromEncoded(data);
+    if (!image) {
+      continue;
+    }
 
-  if (!previewWithCallbacks) {
-    return <View style={styles.imageBlendPreviewCotainer} />;
-  }
+    const paint = Skia.Paint();
+    paint.setAlphaf(layerOpacity(layer));
 
-  const isProcessing = readyRevision === null || readyRevision !== revision;
+    const blendEnum = blendModeEnumFor(mode, index);
+    if (blendEnum != null) {
+      paint.setBlendMode(blendEnum);
+    }
 
-  if (readyRevision === null) {
-    return (
-      <View style={styles.imageBlendPreviewCotainer}>
-        {previewWithCallbacks}
-        <BlendProcessingLabel visible opaque />
-      </View>
+    if (isInverted(mode, index, layers.length)) {
+      paint.setColorFilter(Skia.ColorFilter.MakeMatrix(INVERT_MATRIX));
+    }
+
+    const iw = image.width();
+    const ih = image.height();
+    const scale = Math.max(w / iw, h / ih); // cover
+    const dw = iw * scale;
+    const dh = ih * scale;
+    const dx = (w - dw) / 2;
+    const dy = (h - dh) / 2;
+    const degrees = layer.rotate || 0;
+
+    canvas.save();
+    if (degrees) {
+      canvas.rotate(degrees, w / 2, h / 2);
+    }
+    canvas.drawImageRect(
+      image,
+      Skia.XYWHRect(0, 0, iw, ih),
+      Skia.XYWHRect(dx, dy, dw, dh),
+      paint,
     );
+    canvas.restore();
   }
 
-  if (readyRevision === revision) {
-    return <View style={styles.imageBlendPreviewCotainer}>{readyNodeRef.current}</View>;
-  }
+  const snapshot = surface.makeImageSnapshot();
+  const jpegQuality = Math.round((quality || EXPORT_JPEG_QUALITY) * 100);
+  const base64 = snapshot.encodeToBase64(ImageFormat.JPEG, jpegQuality);
 
-  return (
-    <View style={styles.imageBlendPreviewCotainer}>
-      {readyNodeRef.current}
-      <View style={[StyleSheet.absoluteFill, styles.filterPreviewBuilding]} pointerEvents="none">
-        {previewWithCallbacks}
-      </View>
-      <BlendProcessingLabel visible={isProcessing && !suppressLabel} />
-    </View>
-  );
+  const path = `${RNFS.CachesDirectoryPath}/jxtp-blend-${Date.now()}.jpg`;
+  await RNFS.writeFile(path, base64, 'base64');
+  return `file://${path}`;
 }
 
 function MixBlendImagePreview(props) {
   const {
     layers = [],
     blendMode = { mode: BLEND_MODE_TYPES.BLEND_NORMAL },
-    opacityAdjusting = false,
     extractImageEnabled,
     captureRequestId = 0,
     exportWidth = 0,
@@ -387,147 +272,76 @@ function MixBlendImagePreview(props) {
     onExtractImage,
   } = props;
 
+  const mode = blendMode.mode;
+
   const visibleLayers = useMemo(
     () => layers.filter((layer) => layer?.uri && !layer.hidden),
     [layers],
   );
 
-  const previewScale = useMemo(
-    () => computePreviewRenderScale({ width: previewWidth, height: previewHeight }),
-    [previewWidth, previewHeight],
-  );
-
-  // Render the live preview into a shrunken layout box (smaller texture decode), then visually
-  // scale it back up to fill the preview area. Export paths are never wrapped, so saves stay full-res.
-  const renderScaledPreview = useCallback(
-    (node) => {
-      if (previewScale >= 0.999 || !previewWidth || !previewHeight) {
-        return node;
-      }
-
-      return (
-        <View
-          style={[styles.previewScaleOuter, { width: previewWidth, height: previewHeight }]}
-          collapsable={false}>
-          <View
-            style={{
-              width: previewWidth * previewScale,
-              height: previewHeight * previewScale,
-              transform: [{ scale: 1 / previewScale }],
-            }}>
-            {node}
-          </View>
-        </View>
-      );
-    },
-    [previewScale, previewWidth, previewHeight],
-  );
-
-  const extractProps = useMemo(
-    () =>
-      extractImageEnabled
-        ? {
-            extractImageEnabled: true,
-            onExtractImage: ({ nativeEvent }) => {
-              onExtractImage(nativeEvent.uri);
-            },
-          }
-        : {},
-    [extractImageEnabled, onExtractImage],
-  );
-
-  const layerOpacitySignature = useMemo(
+  const opacitySignature = useMemo(
     () => layersOpacitySignature(visibleLayers),
     [visibleLayers],
   );
 
-  const filterPreviewRevision = useMemo(
-    () => `${blendMode.mode}|${layerOpacitySignature}`,
-    [blendMode.mode, layerOpacitySignature],
-  );
-
-  const filteredPreview = useMemo(() => {
-    if (!visibleLayers.length) {
-      return null;
+  useEffect(() => {
+    if (!extractImageEnabled || !onExtractImage || !visibleLayers.length) {
+      return undefined;
     }
 
-    const blendProps = buildBlendProps(extractImageEnabled);
-
-    if (blendMode.mode === BLEND_MODE_TYPES.BLEND_INVERT) {
-      return buildInvertBlend(visibleLayers, blendProps, extractProps);
+    const width = exportWidth > 0 ? exportWidth : previewWidth;
+    const height = exportHeight > 0 ? exportHeight : previewHeight;
+    if (!width || !height) {
+      return undefined;
     }
 
-    const BlendComponent = BLEND_COMPONENTS[blendMode.mode];
-    if (!BlendComponent) {
-      return null;
-    }
+    let cancelled = false;
 
-    return buildSequentialBlend(visibleLayers, BlendComponent, blendProps, extractProps);
+    exportBlendToFile({
+      layers: visibleLayers,
+      mode,
+      width,
+      height,
+      quality: EXPORT_JPEG_QUALITY,
+    })
+      .then((uri) => {
+        if (!cancelled && uri) {
+          onExtractImage(uri);
+        }
+      })
+      .catch((err) => {
+        console.log('Skia blend export failed:', err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // opacitySignature captures per-layer opacity changes for re-export.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    visibleLayers,
-    layerOpacitySignature,
-    blendMode.mode,
     extractImageEnabled,
-    extractProps,
+    captureRequestId,
+    mode,
+    opacitySignature,
+    visibleLayers,
+    exportWidth,
+    exportHeight,
+    previewWidth,
+    previewHeight,
+    onExtractImage,
   ]);
 
-  if (!visibleLayers.length) {
+  if (!visibleLayers.length || !previewWidth || !previewHeight) {
     return <View />;
   }
 
-  if (blendMode.mode === BLEND_MODE_TYPES.BLEND_NORMAL) {
-    if (extractImageEnabled) {
-      return (
-        <NormalBlendCapture
-          layers={visibleLayers}
-          captureRequestId={captureRequestId}
-          exportWidth={exportWidth}
-          exportHeight={exportHeight}
-          onExtractImage={onExtractImage}
-        />
-      );
-    }
-    return renderScaledPreview(renderNormalStack(visibleLayers));
-  }
-
-  if (blendMode.mode === BLEND_MODE_TYPES.BLEND_INVERT) {
-    if (extractImageEnabled) {
-      return filteredPreview;
-    }
-    return renderScaledPreview(
-      <SmoothFilterBlendPreview
-        revision={filterPreviewRevision}
-        preview={filteredPreview}
-        suppressLabel={opacityAdjusting}
-      />,
-    );
-  }
-
-  if (!BLEND_COMPONENTS[blendMode.mode]) {
-    if (extractImageEnabled) {
-      return (
-        <NormalBlendCapture
-          layers={visibleLayers}
-          captureRequestId={captureRequestId}
-          exportWidth={exportWidth}
-          exportHeight={exportHeight}
-          onExtractImage={onExtractImage}
-        />
-      );
-    }
-    return renderScaledPreview(renderNormalStack(visibleLayers));
-  }
-
-  if (extractImageEnabled) {
-    return filteredPreview;
-  }
-
-  return renderScaledPreview(
-    <SmoothFilterBlendPreview
-      revision={filterPreviewRevision}
-      preview={filteredPreview}
-      suppressLabel={opacityAdjusting}
-    />,
+  return (
+    <SkiaBlendCanvas
+      layers={visibleLayers}
+      mode={mode}
+      width={previewWidth}
+      height={previewHeight}
+    />
   );
 }
 

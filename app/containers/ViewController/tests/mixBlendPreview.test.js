@@ -1,5 +1,5 @@
 import {
-  buildBlendProps,
+  layerOpacity,
   layersOpacitySignature,
   layersOpacitySignatureUpTo,
 } from '../MixBlendImagePreview';
@@ -11,22 +11,12 @@ describe('mix blend preview helpers', () => {
     { uri: 'c', transparency: 0.75 },
   ];
 
-  const previewProps = {
-    resizeCanvasTo: 'dstImage',
-    disableIntermediateCaches: true,
-  };
-
-  const exportProps = {
-    ...previewProps,
-    disableCache: true,
-  };
-
-  it('uses lighter cache busting for live preview', () => {
-    expect(buildBlendProps(false)).toEqual(previewProps);
-  });
-
-  it('uses full cache busting on export', () => {
-    expect(buildBlendProps(true)).toEqual(exportProps);
+  it('clamps and defaults layer opacity', () => {
+    expect(layerOpacity({ transparency: 0.5 })).toBe(0.5);
+    expect(layerOpacity({ transparency: 1.5 })).toBe(1);
+    expect(layerOpacity({ transparency: -0.2 })).toBe(0);
+    expect(layerOpacity({})).toBe(1);
+    expect(layerOpacity({ transparency: NaN })).toBe(1);
   });
 
   it('builds prefix opacity signatures so only affected steps remount', () => {

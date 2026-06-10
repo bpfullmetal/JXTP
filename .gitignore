@@ -57,6 +57,15 @@ buck-out/
 
 # CocoaPods
 /ios/Pods/
+/vendor/bundle/
+/.bundle/
+
+# Local Xcode / RN tooling
+ios/.xcode.env.local
+ios/JXTP/metro.host
+
+# Android NDK / CMake build cache
+android/app/.cxx/
 
 # VSCode
 .vscode/.react

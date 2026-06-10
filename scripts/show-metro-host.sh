@@ -3,7 +3,7 @@
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 bash "$ROOT/scripts/sync-metro-host-ios.sh"
-IP="$(cat "$ROOT/ios/jxtp/metro.host" 2>/dev/null | tr -d '[:space:]' || true)"
+IP="$(cat "$ROOT/ios/JXTP/metro.host" 2>/dev/null | tr -d '[:space:]' || true)"
 PORT="${RCT_METRO_PORT:-8081}"
 
 if [ -z "$IP" ] || [ "$IP" = "127.0.0.1" ]; then
@@ -13,7 +13,7 @@ fi
 
 echo ""
 echo "Metro is expected at port ${PORT}."
-echo "Wrote ios/jxtp/metro.host → ${IP} (picked up on next Xcode build)."
+echo "Wrote ios/JXTP/metro.host → ${IP} (picked up on next Xcode build)."
 echo ""
 echo "Simulator: uses 127.0.0.1 automatically."
 echo ""

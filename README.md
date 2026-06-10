@@ -1,153 +1,119 @@
-<img src="http://www.keremcubuk.com/wp-content/uploads/2019/11/banner.png" alt="react boilerplate banner" align="center" />
+# JXTP
 
-<br />
+React Native app for layering, blending, and combining photos. Built on React Native 0.83 with the New Architecture and Hermes.
 
-<div align="center"><strong>Start your next react native project in seconds</strong></div>
-<div align="center">A highly scalable, offline-first foundation with the best DX and a focus on performance and best practices</div>
+| Platform | ID | Version |
+|----------|----|---------|
+| Android | `com.fullmetalworkshop.jxtp` | 1.0.0 |
+| iOS | `com.fullmetalworkshop.juxt-a-pose` | 1.0.1 |
 
-<br />
+## Prerequisites
 
-<div align="center">
-  <a href="https://github.com/keremcubuk/react-native-boilerplate/blob/master/LICENSE.md">
-    <img alt="GitHub license" src="https://img.shields.io/github/license/keremcubuk/react-native-boilerplate">
-  </a>
-  <!-- Dependency Status -->
-  <a href="https://david-dm.org/keremcubuk/react-native-boilerplate">
-    <img src="https://david-dm.org/keremcubuk/react-native-boilerplate/status.svg" alt="Dependency Status" />
-  </a>
+- **Node.js 22** (see `.nvmrc`)
+- **Ruby + Bundler** for CocoaPods (`bundle install` at repo root)
+- **Android:** Android Studio with SDK 36, NDK, and a JDK (Android Studio’s bundled JBR 21 works with Gradle 9)
+- **iOS:** Xcode 16+ with iOS 18 SDK
 
-  <img alt="GitHub release (latest by date)" src="https://img.shields.io/github/v/release/keremcubuk/react-native-boilerplate">
+## Getting started
 
-  <!-- Pull Request Status -->
-  <img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" alt="PRs welcome!" />
-
-  <!-- Discord -->
-  <img alt="Discord" src="https://img.shields.io/discord/751550248069103676?label=discord&color=7389D8&logo=discord">
-
-
-</div>
-
-<br />
-
-<div align="center">
-  <sub>Created by <a href="https://twitter.com/mxstbr">Kerem Çubuk</a> and maintained with ❤️ by an amazing idea reinforced with <a href="https://github.com/react-boilerplate/react-boilerplate">react-boilerplate</a>.</sub>
-</div>
-
-<br />
-
-### Website: <a href="https://reactnativeboilerplate.dev/">reactnativeboilerplate.dev</a>
-
-
-### Motivation: 
-While creating this project, I always need to a react-native standart for our team. When we start to new project, we always spend too much time. So that, we created [`react-native-boilerplate`](https://reactnativeboilerplate.dev/) and we wanted to share with the community.
-
-## Features
-
-<dl>
-  <dt>Quick scaffolding</dt>
-  <dd>Create components, containers, routes, selectors and sagas - and their tests - right from the CLI!</dd>
-
-  <dt>Instant feedback</dt>
-  <dd>Enjoy the best DX (Developer eXperience) and code your app at the speed of thought! Your saved changes to the CSS and JS are reflected instantaneously without refreshing the page. Preserve application state even when you update something in the underlying code!</dd>
-
-  <dt>Predictable state management</dt>
-  <dd>Unidirectional data flow allows for change logging and time travel debugging.</dd>
-
-  <dt>Next generation JavaScript</dt>
-  <dd>Use template strings, object destructuring, arrow functions, JSX syntax and more.</dd>
-<!-- 
-  <dt>Next generation CSS</dt>
-  <dd>Write composable CSS that's co-located with your components for complete modularity. Unique generated class names keep the specificity low while eliminating style clashes. Ship only the styles that are on the page for the best performance.</dd> -->
-
-  <dt>Industry-standard routing</dt>
-  <dd>It's natural to want to add pages (e.g. `/about`) to your application, and routing makes this possible.</dd>
-
-  <dt>Industry-standard i18n internationalization support</dt>
-  <dd>Scalable apps need to support multiple languages, easily add and support multiple languages with `react-intl`.</dd>
-
-  <dt>Static code analysis</dt>
-  <dd>Focus on writing new features without worrying about formatting or code quality. With the right editor setup, your code will automatically be formatted and linted as you work.</dd>
-
-</dl>
-
-But wait... there's more!
-
-- _The best test setup:_ Automatically guarantee code quality and non-breaking
-  changes. (Seen a react-native app with 100% test coverage before?)
-- _The fastest fonts:_ Say goodbye to vacant text.
-- _Stay fast_: Profile your app's performance from the comfort of your command
-  line!
-<!-- - _Catch problems:_ AppVeyor and TravisCI setups included by default, so your
-  tests get run automatically on Windows and Unix. -->
-
-<!-- There’s also a <a href="https://vimeo.com/168648012">fantastic video</a> on how to structure your React.js apps with scalability in mind. It provides rationale for the majority of boilerplate's design decisions. -->
-
-<sub><i>Keywords: React Native, React.js, Redux, Fast Refresh, ESNext, Babel, react-navigation, Offline First, ServiceWorker, redux-saga</i></sub>
-
-## Quick start
-
-#### 1. Clone repository
- ```command
-git clone --depth=1 https://github.com/keremcubuk/react-native-boilerplate.git <YOUR_PROJECT_NAME>
+```bash
+nvm use
+npm install
+npm run pod-install   # iOS only
+npm start             # Metro
+npm run ios           # iPhone 17 Pro simulator
+npm run android       # emulator or USB device
 ```
 
-#### 2.  Move to the appropriate directory:
-```command
-cd <YOUR_PROJECT_NAME>
+### Physical iPhone (Debug)
+
+Metro must be reachable on your LAN:
+
+```bash
+npm run sync-metro-host   # writes ios/JXTP/metro.host with your Wi‑Fi IP
+npm run dev:ip            # sync + print the URL to enter in the dev menu
 ```
 
-#### 3. Rename the project: 
+Rebuild from Xcode after syncing so the app picks up the new host.
 
-```command
-npx react-native-rename <YOUR_PROJECT_NAME>
+### Splash assets
+
+After changing files in `app/images/`:
+
+```bash
+npm run sync-splash
 ```
 
-> Note: Before `npm install`
+## Android release signing
 
-#### 4. Android and iOS runnning is different. So that follow the steps below.
+Release builds read upload-key credentials from **`~/.gradle/gradle.properties`** (your home directory, not this repo). That file is global Gradle config and is intentionally outside the project.
 
-<b>IOS</b>:
+### Where do the four `JXTP_UPLOAD_*` values come from?
 
-```command
-npx pod-install # to install pod dependencies
-npm run ios     # to run the iOS application
+They are **not downloaded from Google Play**. You define them when you create (or already created) the upload keystore:
+
+| Property | Value | Source |
+|----------|-------|--------|
+| `JXTP_UPLOAD_STORE_FILE` | `jxtp-upload.keystore` | Filename of the keystore in `android/app/` (path is relative to that folder) |
+| `JXTP_UPLOAD_KEY_ALIAS` | `jxtp-upload` | The `-alias` you passed to `keytool` |
+| `JXTP_UPLOAD_STORE_PASSWORD` | *(your secret)* | Password you chose at the **“Enter keystore password”** prompt |
+| `JXTP_UPLOAD_KEY_PASSWORD` | *(your secret)* | Usually the same as the store password (press Enter when `keytool` offers to reuse it) |
+
+If you generated the keystore in this project, the command was:
+
+```bash
+cd android/app
+keytool -genkeypair -v -keystore jxtp-upload.keystore \
+  -alias jxtp-upload -keyalg RSA -keysize 2048 -validity 10000
 ```
 
-<b>Android</b>:
+The keystore file (`android/app/jxtp-upload.keystore`) is gitignored. **Back it up and store the passwords in a password manager** — if you lose either, you cannot ship updates with the same Play listing.
 
-```command
-# Make sure the ANDROID_HOME environment variable is configured properly
+### Configure Gradle
 
-npm run android # to run the Android application
+Create or edit `~/.gradle/gradle.properties`:
+
+```properties
+JXTP_UPLOAD_STORE_FILE=jxtp-upload.keystore
+JXTP_UPLOAD_KEY_ALIAS=jxtp-upload
+JXTP_UPLOAD_STORE_PASSWORD=your-keystore-password
+JXTP_UPLOAD_KEY_PASSWORD=your-key-password
 ```
 
-Start the server:
-```command
-npm start
+Without these properties, `./gradlew bundleRelease` still runs but signs with the **debug** key. Do not upload that build to Play.
+
+### Build a release AAB
+
+```bash
+cd android
+./gradlew bundleRelease
 ```
 
-Now you're ready to rumble!
+Output: `android/app/build/outputs/bundle/release/app-release.aab`
 
-<br/>
+## iOS release
 
-> Please note that this boilerplate is **production-ready and not meant for beginners**! If you're just starting out with react or redux, please refer to https://github.com/petehunt/react-howto instead. If you want a solid, battle-tested base to build your next product upon and have some experience with react, this is the perfect start for you.
+Open **`ios/JXTP.xcworkspace`** (not the `.xcodeproj`) in Xcode. Archive via **Product → Archive** and upload from the Organizer.
 
-## Documentation
+Version strings are set in the Xcode project (`MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`). Firebase config lives in `ios/JXTP/GoogleService-Info.plist`.
 
-- [**The Hitchhiker's Guide to `react-native-boilerplate`**](docs/general/introduction.md): An introduction for newcomers to this boilerplate.
-- [Overview](docs/general): A short overview of the included tools
-- [**Commands**](docs/general/commands.md): Getting the most out of this boilerplate
-- [Testing](docs/testing): How to work with the built-in test harness
-- [Your app](docs/js): Supercharging your app with Routing, Redux, simple
-  asynchronicity helpers, etc.
-- [**Troubleshooting**](docs/general/gotchas.md): Solutions to common problems faced by developers.
-<!-- - [Styling](docs/css): How to work with the CSS tooling -->
+## Firebase / Analytics
 
-## Contributors
+- Android: `android/app/google-services.json`
+- iOS: `ios/JXTP/GoogleService-Info.plist`
+- Debug builds enable Firebase DebugView (`-FIRDebugEnabled`, `RNFBDebug`); release builds use normal Analytics collection only.
 
-Contributions of any kind welcome!
+## Project scripts
 
+| Script | Purpose |
+|--------|---------|
+| `npm run pod-install` | `bundle exec pod install --repo-update` |
+| `npm run sync-splash` | Copy splash PNGs into the iOS asset catalog |
+| `npm run sync-metro-host` | Write LAN IP to `ios/JXTP/metro.host` |
+| `npm run dev:ip` | Sync metro host and print device instructions |
+| `npm test` | Jest |
+| `npm run lint` | ESLint |
 
 ## License
 
-This project is licensed under the MIT license, Copyright (c) 2020 Kerem Çubuk. For more information see `LICENSE.md`.
+MIT — see `LICENSE.md`.

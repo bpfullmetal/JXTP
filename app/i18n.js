@@ -6,25 +6,10 @@
  *   IMPORTANT: This file is used by the internal build
  *   script `extract-intl`, and must use CommonJS module syntax
  *   You CANNOT use import/export in this file.
+ *
+ * Intl polyfills are not loaded here: Hermes on RN 0.83+ (iOS 15.1+, Android API 24+)
+ * provides Intl.PluralRules, RelativeTimeFormat, and NumberFormat natively.
  */
-
-if (!Intl.PluralRules) {
-  require('@formatjs/intl-pluralrules/polyfill');
-  require('@formatjs/intl-pluralrules/locale-data/fr');
-  require('@formatjs/intl-pluralrules/locale-data/en');
-}
-
-if (!Intl.RelativeTimeFormat) {
-  require('@formatjs/intl-relativetimeformat/polyfill');
-  require('@formatjs/intl-relativetimeformat/locale-data/fr');
-  require('@formatjs/intl-relativetimeformat/locale-data/en');
-}
-
-if (!Intl.NumberFormat) {
-  require('@formatjs/intl-numberformat/polyfill');
-  require('@formatjs/intl-numberformat/locale-data/fr');
-  require('@formatjs/intl-numberformat/locale-data/en');
-}
 
 const enTranslationMessages = require('./translations/en.json');
 const frTranslationMessages = require('./translations/fr.json');

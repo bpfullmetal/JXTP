@@ -16,6 +16,7 @@ module.exports = {
         },
       },
     ],
+    '@babel/plugin-transform-class-static-block',
     // react-native-worklets plugin powers Reanimated 4; it MUST be listed last.
     'react-native-worklets/plugin',
   ],

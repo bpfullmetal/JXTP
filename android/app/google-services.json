@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "650389187650",
+    "project_id": "jxtp-c57c7",
+    "storage_bucket": "jxtp-c57c7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:650389187650:android:cd2ef98fd4a63ef8d2d1db",
+        "android_client_info": {
+          "package_name": "com.fullmetalworkshop.jxtp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDSAifmv7Fhz3YUbH2pu6IsrtEhAJ3D-5U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

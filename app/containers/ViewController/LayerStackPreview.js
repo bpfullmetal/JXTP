@@ -90,12 +90,14 @@ export const LayerStackPreview = forwardRef(function LayerStackPreview(
     if (!visibleLayers.length) {
       return -1;
     }
+
     if (selectedLayerId) {
       const index = visibleLayers.findIndex((layer) => layer.id === selectedLayerId);
-      if (index >= 0) {
+      if (index > 0) {
         return index;
       }
     }
+
     return visibleLayers.length - 1;
   }, [visibleLayers, selectedLayerId]);
 

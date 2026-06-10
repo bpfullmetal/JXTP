@@ -4,29 +4,18 @@
  * accumulated canvas with the selected blend mode. Layer opacity is applied as alpha only
  * (Skia's `opacity`/`setAlphaf`), so semi-transparent pixels do not lighten the composite.
  *
- * Live preview renders declaratively in a <Canvas>; saving renders the same stack to an
- * offscreen Skia surface at full export resolution and writes a JPEG to disk.
+ * Live preview reuses the same offscreen Skia export path as save (RN Image display),
+ * which is more reliable than declarative <Canvas> + useImage on device/simulator.
  */
 
-import React, { useEffect, useMemo } from 'react';
-import { View } from 'react-native';
-import {
-  BlendMode,
-  Canvas,
-  ColorMatrix,
-  Group,
-  Image as SkiaImage,
-  ImageFormat,
-  Skia,
-  useImage,
-} from '@shopify/react-native-skia';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Image, Text, View } from 'react-native';
+import { BlendMode, ImageFormat, Skia } from '@shopify/react-native-skia';
 import * as RNFS from '@dr.pogodin/react-native-fs';
 
 import { BLEND_MODE_TYPES } from './BlendModesList';
 import { EXPORT_JPEG_QUALITY } from './constants';
 import { styles } from './styles';
-
-const DEG_TO_RAD = Math.PI / 180;
 
 /** Inverts RGB, preserves alpha. 5x4 row-major color matrix. */
 const INVERT_MATRIX = [
@@ -36,23 +25,7 @@ const INVERT_MATRIX = [
   0, 0, 0, 1, 0,
 ];
 
-/** Mode → Skia blend-mode string (declarative <Image blendMode>). */
-const SKIA_BLEND_STR = {
-  [BLEND_MODE_TYPES.BLEND_MULTIPLY]: 'multiply',
-  [BLEND_MODE_TYPES.BLEND_COLOR_BURN]: 'colorBurn',
-  [BLEND_MODE_TYPES.BLEND_DARKEN]: 'darken',
-  [BLEND_MODE_TYPES.BLEND_LIGHTEN]: 'lighten',
-  [BLEND_MODE_TYPES.BLEND_EXCLUSION]: 'exclusion',
-  [BLEND_MODE_TYPES.BLEND_OVERLAY]: 'overlay',
-  [BLEND_MODE_TYPES.BLEND_SCREEN]: 'screen',
-  [BLEND_MODE_TYPES.BLEND_SHARP]: 'luminosity',
-  [BLEND_MODE_TYPES.BLEND_STEEP]: 'saturation',
-  [BLEND_MODE_TYPES.BLEND_EMBER]: 'hardLight',
-  [BLEND_MODE_TYPES.BLEND_GLEAM]: 'plus',
-  [BLEND_MODE_TYPES.BLEND_DOWN]: 'difference',
-  [BLEND_MODE_TYPES.BLEND_HUE]: 'hue',
-  [BLEND_MODE_TYPES.BLEND_COLOR]: 'color',
-};
+const PREVIEW_JPEG_QUALITY = 0.82;
 
 /** Mode → Skia BlendMode enum (imperative export paint). */
 const SKIA_BLEND_ENUM = {
@@ -97,16 +70,6 @@ export function layerOpacity(layer) {
 }
 
 /** Base layer (index 0) is the backdrop (srcOver). Upper layers use the selected mode. */
-function blendModeStrFor(mode, index) {
-  if (index === 0 || mode === BLEND_MODE_TYPES.BLEND_NORMAL) {
-    return undefined; // srcOver
-  }
-  if (mode === BLEND_MODE_TYPES.BLEND_INVERT) {
-    return 'plus';
-  }
-  return SKIA_BLEND_STR[mode];
-}
-
 function blendModeEnumFor(mode, index) {
   if (index === 0 || mode === BLEND_MODE_TYPES.BLEND_NORMAL) {
     return null; // srcOver default
@@ -128,61 +91,48 @@ function isInverted(mode, index, layerCount) {
   return layerCount === 1 || index > 0;
 }
 
-function LayerImage({ layer, index, mode, layerCount, width, height }) {
-  const image = useImage(layer.uri);
-
-  if (!image) {
+async function loadSkiaImageFromUri(uri) {
+  if (!uri) {
     return null;
   }
 
-  const opacity = layerOpacity(layer);
-  const rotate = (layer.rotate || 0) * DEG_TO_RAD;
-  const blendMode = blendModeStrFor(mode, index);
-  const inverted = isInverted(mode, index, layerCount);
+  const filePath = uri.replace(/^file:\/\//, '');
 
-  const imageNode = (
-    <SkiaImage
-      image={image}
-      x={0}
-      y={0}
-      width={width}
-      height={height}
-      fit="cover"
-      opacity={opacity}
-      blendMode={blendMode}>
-      {inverted ? <ColorMatrix matrix={INVERT_MATRIX} /> : null}
-    </SkiaImage>
-  );
-
-  if (!rotate) {
-    return imageNode;
+  if (filePath.startsWith('/')) {
+    try {
+      const exists = await RNFS.exists(filePath);
+      if (exists) {
+        const base64 = await RNFS.readFile(filePath, 'base64');
+        const data = Skia.Data.fromBase64(base64);
+        const image = Skia.Image.MakeImageFromEncoded(data);
+        if (image) {
+          return image;
+        }
+      }
+    } catch (_) {
+      // Fall through to Skia.Data.fromURI.
+    }
   }
 
-  return (
-    <Group transform={[{ rotate }]} origin={{ x: width / 2, y: height / 2 }}>
-      {imageNode}
-    </Group>
-  );
-}
+  const uriCandidates = uri.startsWith('file://')
+    ? [uri]
+    : uri.startsWith('/')
+      ? [`file://${uri}`, uri]
+      : [uri];
 
-function SkiaBlendCanvas({ layers, mode, width, height }) {
-  return (
-    <View style={[styles.imageBlendPreviewCotainer, { width, height }]}>
-      <Canvas style={{ width, height }}>
-        {layers.map((layer, index) => (
-          <LayerImage
-            key={`${layer.id || layer.uri}-${index}`}
-            layer={layer}
-            index={index}
-            mode={mode}
-            layerCount={layers.length}
-            width={width}
-            height={height}
-          />
-        ))}
-      </Canvas>
-    </View>
-  );
+  for (const candidate of uriCandidates) {
+    try {
+      const data = await Skia.Data.fromURI(candidate);
+      const image = Skia.Image.MakeImageFromEncoded(data);
+      if (image) {
+        return image;
+      }
+    } catch (_) {
+      // Try next candidate.
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -210,8 +160,7 @@ export async function exportBlendToFile({ layers, mode, width, height, quality }
     }
 
     // eslint-disable-next-line no-await-in-loop
-    const data = await Skia.Data.fromURI(layer.uri);
-    const image = Skia.Image.MakeImageFromEncoded(data);
+    const image = await loadSkiaImageFromUri(layer.uri);
     if (!image) {
       continue;
     }
@@ -284,6 +233,55 @@ function MixBlendImagePreview(props) {
     [visibleLayers],
   );
 
+  const layerStructureSignature = useMemo(
+    () =>
+      visibleLayers
+        .map((layer, index) => `${index}:${layer.uri}:${layer.rotate || 0}:${layer.hidden ? 1 : 0}`)
+        .join('|'),
+    [visibleLayers],
+  );
+
+  const [previewUri, setPreviewUri] = useState(null);
+  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+  const previewRequestRef = useRef(0);
+
+  useEffect(() => {
+    if (!visibleLayers.length || !previewWidth || !previewHeight) {
+      setPreviewUri(null);
+      setIsPreviewLoading(false);
+      return undefined;
+    }
+
+    const requestId = ++previewRequestRef.current;
+    let cancelled = false;
+    setIsPreviewLoading(true);
+
+    exportBlendToFile({
+      layers: visibleLayers,
+      mode,
+      width: previewWidth,
+      height: previewHeight,
+      quality: PREVIEW_JPEG_QUALITY,
+    })
+      .then((uri) => {
+        if (!cancelled && requestId === previewRequestRef.current && uri) {
+          setPreviewUri(uri);
+        }
+      })
+      .catch((err) => {
+        console.log('Skia blend preview failed:', err);
+      })
+      .finally(() => {
+        if (!cancelled && requestId === previewRequestRef.current) {
+          setIsPreviewLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [layerStructureSignature, mode, opacitySignature, previewHeight, previewWidth, visibleLayers]);
+
   useEffect(() => {
     if (!extractImageEnabled || !onExtractImage || !visibleLayers.length) {
       return undefined;
@@ -336,12 +334,23 @@ function MixBlendImagePreview(props) {
   }
 
   return (
-    <SkiaBlendCanvas
-      layers={visibleLayers}
-      mode={mode}
-      width={previewWidth}
-      height={previewHeight}
-    />
+    <View style={[styles.imageBlendPreviewCotainer, { width: previewWidth, height: previewHeight }]}>
+      {previewUri ? (
+        <Image
+          source={{ uri: previewUri }}
+          resizeMode="cover"
+          style={{ width: previewWidth, height: previewHeight }}
+        />
+      ) : null}
+      {isPreviewLoading && !previewUri && (
+        <View
+          style={[styles.blendProcessingLabel, styles.blendProcessingLabelOpaque]}
+          pointerEvents="none">
+          <ActivityIndicator size="large" color="#CCCCCC" style={styles.blendProcessingSpinner} />
+          <Text style={styles.blendProcessingText}>Processing...</Text>
+        </View>
+      )}
+    </View>
   );
 }
 

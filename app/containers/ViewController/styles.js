@@ -224,6 +224,19 @@ export const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  cameraUnavailablePlaceholder: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#1A1A1A',
+    paddingHorizontal: 24,
+  },
+  cameraUnavailableText: {
+    color: '#CCCCCC',
+    fontSize: 15,
+    textAlign: 'center',
+    lineHeight: 22,
+  },
   overlayImagePreview: {
     position: 'absolute',
     top: 0,
@@ -259,6 +272,9 @@ export const styles = StyleSheet.create({
   },
   blendProcessingLabelOpaque: {
     backgroundColor: '#FFFFFF',
+  },
+  blendProcessingSpinner: {
+    marginBottom: 10,
   },
   blendProcessingText: {
     fontSize: 13,
@@ -297,10 +313,9 @@ export const styles = StyleSheet.create({
     bottom: 0,
   },
   imageBlendPreviewCotainer: {
-    flex: 1,
-    width: '100%',
-    minHeight: 0,
     position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
   },
   imageBlendLayerImage: {
     width: '100%',
@@ -494,6 +509,9 @@ export const styles = StyleSheet.create({
   },
   layerThumbnailSelected: {
     borderColor: '#12A89F',
+  },
+  layerThumbnailBase: {
+    opacity: 0.75,
   },
   layerThumbnailHidden: {
     borderColor: '#BDBDBD',

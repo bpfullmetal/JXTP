@@ -22,17 +22,21 @@ function LayerThumbnailList({ layers, selectedLayerId, onSelectLayer, vertical =
       contentContainerStyle={
         vertical ? styles.layerThumbnailScrollVertical : styles.layerThumbnailScroll
       }>
-      {layers.map((layer) => {
-        const isSelected = layer.id === selectedLayerId;
+      {layers.map((layer, index) => {
+        const isSelectable = index > 0;
+        const isSelected = isSelectable && layer.id === selectedLayerId;
 
         return (
           <TouchableOpacity
             key={layer.id}
-            onPress={() => onSelectLayer(layer.id)}
+            onPress={isSelectable ? () => onSelectLayer(layer.id) : undefined}
+            disabled={!isSelectable}
+            activeOpacity={isSelectable ? 0.7 : 1}
             style={[
               styles.layerThumbnail,
               vertical && styles.layerThumbnailVertical,
               isSelected && styles.layerThumbnailSelected,
+              !isSelectable && styles.layerThumbnailBase,
               layer.hidden && styles.layerThumbnailHidden,
             ]}>
             <Image

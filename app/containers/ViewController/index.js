@@ -25,7 +25,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import BlendLayerControls from './BlendLayerControls';
 import BlendModesList, { BLEND_MODE_TYPES, MIX_BLEND_MODES } from './BlendModesList';
-import CameraPreview, { CAMERA_TYPE, FLASH_IMAGES, FLASH_TYPE } from './CameraPreview';
+import CameraPreview, {
+  CAMERA_TYPE,
+  FLASH_IMAGES,
+  FLASH_TYPE,
+  useCameraAvailability,
+} from './CameraPreview';
 import DeleteLayerConfirmModal from './DeleteLayerConfirmModal';
 import EyeOutlineIcon from './EyeOutlineIcon';
 import TrashOutlineIcon from './TrashOutlineIcon';
@@ -93,6 +98,7 @@ export const CONTROL_STEP = {
 
 export function Header({
   showCameraControls = false,
+  showCameraFlip = true,
   showCancelButton = false,
   showCounter = true,
   lightGreyBackground = false,
@@ -151,13 +157,15 @@ export function Header({
               <TouchableWithoutFeedback onPress={onFlashPress}>
                 <Image source={FLASH_IMAGES[flashType]} resizeMode="contain" style={styles.flashType} />
               </TouchableWithoutFeedback>
-              <TouchableWithoutFeedback onPress={onCameraFlipPress}>
-                <Image
-                  source={images.flip}
-                  resizeMode="contain"
-                  style={[styles.cameraType, styles.headerCameraControlFlip]}
-                />
-              </TouchableWithoutFeedback>
+              {showCameraFlip && (
+                <TouchableWithoutFeedback onPress={onCameraFlipPress}>
+                  <Image
+                    source={images.flip}
+                    resizeMode="contain"
+                    style={[styles.cameraType, styles.headerCameraControlFlip]}
+                  />
+                </TouchableWithoutFeedback>
+              )}
             </View>
           )}
           {rightNavLabel && (
@@ -246,6 +254,7 @@ export function ViewController(props) {
   const [flashType, setFlashType] = useState(FLASH_TYPE.OFF);
   const [cameraType, setCameraType] = useState(CAMERA_TYPE.BACK);
   const [projectRatioId, setProjectRatioId] = useState(DEFAULT_PROJECT_RATIO_ID);
+  const { isCameraAvailable, hasBackCamera, hasFrontCamera } = useCameraAvailability(cameraType);
 
   const viewShotRef = useRef(null);
   const layerStackPreviewRef = useRef(null);
@@ -754,9 +763,15 @@ export function ViewController(props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layerImages, selectedLayer]);
 
-  const handleLayerSelect = useCallback((layerId) => {
-    setSelectedLayer(layerId);
-  }, []);
+  const handleLayerSelect = useCallback(
+    (layerId) => {
+      if (getLayerIndex(layerId) <= 0) {
+        return;
+      }
+      setSelectedLayer(layerId);
+    },
+    [getLayerIndex],
+  );
 
   const syncLayersToState = useCallback(
     (layers) => {
@@ -990,12 +1005,15 @@ export function ViewController(props) {
   }, [flashType]);
 
   const changeCameraType = useCallback(() => {
+    if (!hasBackCamera || !hasFrontCamera) {
+      return;
+    }
     if (cameraType === CAMERA_TYPE.FRONT) {
       setCameraType(CAMERA_TYPE.BACK);
     } else if (cameraType === CAMERA_TYPE.BACK) {
       setCameraType(CAMERA_TYPE.FRONT);
     }
-  }, [cameraType]);
+  }, [cameraType, hasBackCamera, hasFrontCamera]);
 
   const enterBlendScreen = useCallback(() => {
     setBlendOpacityPreview(null);
@@ -1460,7 +1478,11 @@ export function ViewController(props) {
           Alert.alert(MAX_PROJECT_LAYERS_MESSAGE);
           break;
         }
-        cameraCaptureRef.current?.capture?.();
+        if (isCameraAvailable) {
+          cameraCaptureRef.current?.capture?.();
+        } else {
+          gotoNextStep();
+        }
         break;
       case CONTROL_STEP.ROTATE: {
         if (getLayerIndex(selectedLayer) <= 0) {
@@ -1477,7 +1499,16 @@ export function ViewController(props) {
         break;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentControlStep, getLayerIndex, getSelectedLayerImage, isAtLayerCap, selectedLayer, updateSelectedLayerImage]);
+  }, [
+    currentControlStep,
+    getLayerIndex,
+    getSelectedLayerImage,
+    gotoNextStep,
+    isAtLayerCap,
+    isCameraAvailable,
+    selectedLayer,
+    updateSelectedLayerImage,
+  ]);
 
   // Update blend mode
   const updateBlendMode = useCallback((updatedBlendMode) => {
@@ -1603,7 +1634,8 @@ export function ViewController(props) {
     <CanvasLayoutProvider value={previewLayout}>
     <View style={styles.screen}>
       <HeaderSafeArea
-        showCameraControls={isShowCameraPreview}
+        showCameraControls={isShowCameraPreview && isCameraAvailable}
+        showCameraFlip={hasBackCamera && hasFrontCamera}
         showCancelButton={currentControlStep === CONTROL_STEP.ADDJUST}
         onCancelPress={cancelProjectWithConfirm}
         flashType={flashType}

@@ -12,9 +12,10 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Image, Pressable, View } from 'react-native';
+import { Image, Pressable, Text, View } from 'react-native';
 import {
   Camera,
+  useCameraDevice,
   useCameraPermission,
   usePhotoOutput,
   usePreviewOutput,
@@ -49,6 +50,21 @@ export const FLASH_IMAGES = {
   on: images.flashOn,
 };
 
+export function useCameraAvailability(preferredPosition = CAMERA_TYPE.BACK) {
+  const backDevice = useCameraDevice('back');
+  const frontDevice = useCameraDevice('front');
+  const preferredDevice =
+    preferredPosition === CAMERA_TYPE.FRONT ? frontDevice : backDevice;
+  const device = preferredDevice ?? backDevice ?? frontDevice;
+
+  return {
+    device,
+    isCameraAvailable: device != null,
+    hasBackCamera: backDevice != null,
+    hasFrontCamera: frontDevice != null,
+  };
+}
+
 export const CameraView = forwardRef(function CameraView(props, ref) {
   const {
     onSucceed,
@@ -68,6 +84,7 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
   const dispatch = useDispatch();
   const originImage = useSelector((state) => state.controller.originImage);
   const { width: canvasWidth, height: canvasHeight } = useCanvasLayout();
+  const { device, isCameraAvailable } = useCameraAvailability(cameraType);
 
   const { hasPermission, requestPermission } = useCameraPermission();
   const previewOutput = usePreviewOutput();
@@ -100,7 +117,7 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
 
   const handlePreviewPress = useCallback(
     (event) => {
-      if (isCapturingRef.current || takingPicture || !cameraRef.current) {
+      if (isCapturingRef.current || takingPicture || !cameraRef.current || !isCameraAvailable) {
         return;
       }
 
@@ -121,7 +138,7 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
         }
       }, FOCUS_INDICATOR_VISIBLE_MS);
     },
-    [takingPicture],
+    [isCameraAvailable, takingPicture],
   );
 
   const setCapturing = useCallback(
@@ -133,7 +150,7 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
   );
 
   const takePicture = useCallback(async () => {
-    if (isCapturingRef.current) {
+    if (isCapturingRef.current || !isCameraAvailable) {
       return;
     }
 
@@ -185,6 +202,7 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
     dispatch,
     flashType,
     hasLayerUnderNewCapture,
+    isCameraAvailable,
     onSucceed,
     originImage,
     photoOutput,
@@ -194,20 +212,30 @@ export const CameraView = forwardRef(function CameraView(props, ref) {
 
   useImperativeHandle(ref, () => ({ capture: takePicture }), [takePicture]);
 
+  const showCameraUnavailableMessage = !isCameraAvailable && !originImage.uri;
+
   return (
     <View>
       <View style={[styles.cameraPreviewContainer, previewFrameStyle]}>
-        {hasPermission && (
+        {hasPermission && isCameraAvailable && (
           <Camera
             ref={cameraRef}
-            device={cameraType}
+            device={device}
             isActive
             outputs={[previewOutput, photoOutput]}
             style={styles.cameraPreview}
           />
         )}
 
-        {!takingPicture && (
+        {showCameraUnavailableMessage && (
+          <View style={styles.cameraUnavailablePlaceholder}>
+            <Text style={styles.cameraUnavailableText}>
+              Camera not available on this device. Use Upload to add a photo.
+            </Text>
+          </View>
+        )}
+
+        {isCameraAvailable && !takingPicture && (
           <Pressable
             style={[styles.cameraFocusTouchArea, { width: canvasWidth, height: canvasHeight }]}
             onPress={handlePreviewPress}
